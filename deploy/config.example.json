@@ -2,7 +2,7 @@
   "repo": "Perl/perl5",
   "state_dir": "/var/lib/perl5scanner",
   "out_dir": "/out",
-  "base_url": "http://p5review.mithaldu.com",
+  "base_url": "https://p5review.mithaldu.com",
   "prompt": "/opt/perl5scanner/prompt.md",
   "claude_settings": "/opt/perl5scanner/deploy/claude-settings.json",
   "model": "opus",

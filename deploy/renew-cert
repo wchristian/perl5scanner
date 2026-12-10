@@ -1,0 +1,41 @@
+#!/bin/bash
+# Renews the Let's Encrypt certificate with certbot inside the chroot and, when it
+# changed, installs it for lighttpd on the host and reloads lighttpd. Run as root on
+# the host, daily from cron. certbot answers the HTTP-01 challenge by writing into
+# /var/www/acme, which lighttpd serves under /.well-known/acme-challenge/ for every
+# host name, and which is bind-mounted into the chroot.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+root=${P5REVIEW_ROOT:-/srv/p5review/root}
+name=${CERT_NAME:-marketequalizer}
+certs=/etc/lighttpd/certs
+live="$root/etc/letsencrypt/live/$name"
+
+# Shares the pipeline's lock, so that the mounts aren't set up twice at once.
+exec 9>/run/lock/p5review.lock
+flock -w 3600 9
+
+mount_once() {  # source, mount point inside the chroot, mount options
+    mountpoint -q "$root/$2" || mount "${@:3}" "$1" "$root/$2"
+}
+mount_once proc proc -t proc
+mount_once /dev dev --bind
+install -d "$root/var/www/acme"
+mount_once /var/www/acme var/www/acme --bind
+cp /etc/resolv.conf "$root/etc/resolv.conf"
+
+chroot "$root" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 \
+    certbot renew --quiet --cert-name "$name"
+
+new=$(mktemp "$certs/.pem.XXXXXX")
+cat "$live/privkey.pem" "$live/cert.pem" > "$new"
+if cmp -s "$new" "$certs/$name.pem"; then
+    rm -f "$new"
+    exit 0
+fi
+chmod 600 "$new"
+install -m 644 "$live/chain.pem" "$certs/chain.pem"
+mv "$new" "$certs/$name.pem"
+systemctl reload lighttpd
+echo "installed a renewed certificate and reloaded lighttpd"

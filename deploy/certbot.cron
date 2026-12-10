@@ -1,0 +1,4 @@
+# /etc/cron.d/p5review-certbot: renew the certificate once a day, at a random-looking
+# minute so that Let's Encrypt doesn't get every client at the full hour.
+MAILTO=root
+37 4 * * * root /srv/p5review/root/opt/perl5scanner/deploy/renew-cert
