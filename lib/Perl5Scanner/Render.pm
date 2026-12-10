@@ -191,8 +191,14 @@ my $style = <<~'END';
     table.summary th, table.summary td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
     table.summary th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; user-select: none; }
     table.summary td.n { text-align: center; font-variant-numeric: tabular-nums; }
-    table.summary td.github { white-space: nowrap; }
-    td.stop { color: var(--stopper); font-weight: 700; }
+    table.summary td.github, table.summary td.who { white-space: nowrap; }
+    table.summary th.cat, table.summary td.n:not(.github) { width: 3.4em; padding-left: 2px; padding-right: 2px; text-align: center; }
+    table.summary th.cat .tag { margin: 0; }
+    .who .name { color: var(--muted); font-size: 13px; }
+    .count { display: inline-block; min-width: 1.8em; padding: 0 5px; border-radius: 999px; font-weight: 700; color: var(--card); background: var(--cat); }
+    .state { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); }
+    .state.open { color: var(--comment); border-color: var(--comment); }
+    .state.merged { color: var(--doc); border-color: var(--doc); }
     .zero { color: var(--muted); opacity: .5; }
     .pr { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; margin-bottom: 16px; }
     .pr h2 { font-size: 18px; margin: 0 0 4px; }
@@ -203,17 +209,18 @@ my $style = <<~'END';
     .what { margin: 6px 0 10px; }
     .verdict { margin: 10px 0 0; font-weight: 600; }
     ul.findings { list-style: none; padding: 0; margin: 8px 0 0; }
-    ul.findings li { padding: 7px 0 7px 12px; border-left: 3px solid var(--line); margin: 6px 0; }
-    .tag { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
+    ul.findings li { padding: 7px 0 7px 12px; border-left: 3px solid var(--cat, var(--line)); margin: 6px 0; }
+    .tag { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; color: var(--cat); }
     .sev, .checked { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; margin-right: 6px; }
     .sev.high { color: var(--high); } .sev.med { color: var(--med); } .sev.low { color: var(--low); }
     .checked { color: var(--comment); }
     .clean { color: var(--muted); font-style: italic; margin: 6px 0 0; }
     footer { color: var(--muted); font-size: 13px; margin-top: 32px; }
     END
-$style .= join "",
-  map ".tag.$_ { color: var(--$_); } li.$_ { border-left-color: var(--$_) !important; }\n",
-  @category_order;
+$style .= join "", map category_style($_), @category_order;
+
+sub category_style ($category)    #
+{ ".tag.$category, .count.$category, ul.findings li.$category { --cat: var(--$category); }\n" }
 
 my $script = <<~'END';
     const controls = document.querySelector("#controls");
@@ -275,8 +282,9 @@ sub expiry_html ($config) {
 }
 
 # GitHub's mark from Primer Octicons 19.43.0 (MIT), inline so the CSP needs no img-src.
-my $github_mark =
-'<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/></svg>';
+my $github_mark = <<~'END';
+    <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/></svg>
+    END
 
 sub intro ( $config, @revisions ) {
     my %seen;
@@ -390,7 +398,7 @@ sub report_page ( $config, $report ) {
 sub index_page ( $config, @reports ) {
     my $rows  = join "", map table_row($_), @reports;
     my $cards = join "", map card( $_, 1 ), @reports;
-    my $heads = join "", map qq(<th data-numeric="1">$categories{$_}</th>), @category_order;
+    my $heads = join "", map column_head($_), @category_order;
     return page( "LLM reviews of perl5 pull requests", <<~"END" );
     <h1>LLM reviews of perl5 pull requests</h1>
     <p class="sub">${\ scalar @reports } pull requests reviewed, updated ${\ now_iso() }.
@@ -407,6 +415,20 @@ sub index_page ( $config, @reports ) {
     END
 }
 
+my %column_labels = (
+    stopper     => "Stop",
+    code        => "Code",
+    test        => "Test",
+    doc         => "Doc",
+    comment     => "Cmt",
+    contributor => "Ctrb",
+);
+
+sub column_head ($category) {
+    return qq(<th class="cat" data-numeric="1" title="$categories{$category}">)
+      . qq(<span class="tag $category">$column_labels{$category}</span></th>);
+}
+
 sub table_row ($report) {
     my $counts = $report->{revisions}[0]{counts};
     my $state  = h( $report->{state} );
@@ -416,12 +438,21 @@ sub table_row ($report) {
         qq(<tr data-state="$state"><td class="n github" data-sort="$number">)
       . qq(<a href="${\ h( $report->{url} ) }">#$number&nbsp;&#8599;</a></td>)
       . qq(<td><a href="pr/$number.html">${\ h( $report->{title} ) }</a></td>)
-      . qq(<td>${\ author($report) }</td><td>$state</td>$cells</tr>\n);
+      . qq(<td class="who">${\ author_html($report) }</td><td><span class="state $state">$state</span></td>)
+      . qq($cells</tr>\n);
+}
+
+sub author_html ($report) {
+    my $login = h( $report->{author} // "?" );
+    return $login if not $report->{author_name};
+    return qq($login <span class="name">${\ h( $report->{author_name} ) }</span>);
 }
 
 sub count_cell ( $category, $count ) {
-    my $class = !$count ? "n zero" : $category eq "stopper" ? "n stop" : "n";
-    return qq(<td class="$class">$count</td>);
+    return qq(<td class="n zero" data-sort="0">&middot;</td>) if not $count;
+    my $class = $category eq "stopper" ? "n stop" : "n";
+    return
+      qq(<td class="$class" data-sort="$count"><span class="count $category">$count</span></td>);
 }
 
 1;

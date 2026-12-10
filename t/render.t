@@ -119,8 +119,10 @@ subtest "pages and the index" => sub {
     like $index_html, qr/with Claude Opus 5\.5 \(claude-opus-5-5\) in Claude Code 9\.9\.9,/,
       "each card names the model id and the Claude Code version";
     unlike $index_html, qr/No LLM posts/;
-    like $index_html,   qr/x \(Name 1\)/,               "author names are shown";
-    like $index_html,   qr/<td class="n stop">1<\/td>/, "show stoppers stand out in the table";
+    like $index_html, qr{x <span class="name">Name 1</span>}, "author names are shown";
+    like $index_html, qr{<td class="n stop" data-sort="1"><span class="count stopper">1</span>},
+      "show stoppers stand out in the table";
+    like $index_html, qr{<td class="n zero" data-sort="0">}, "zero counts sort as numbers";
     my @scripts = $index_html =~ m{<script>(.*?)</script>}gs;
     is scalar @scripts, 1, "the page has exactly one script";
     like $index_html, qr/script-src 'sha256-\Q${\ sha256_base64( $scripts[0] ) }\E='/,
