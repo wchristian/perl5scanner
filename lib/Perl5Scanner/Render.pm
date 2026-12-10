@@ -187,6 +187,7 @@ my $style = <<~'END';
     .pipeline li { margin: 2px 0; font-variant-numeric: tabular-nums; display: flex; gap: .45em; white-space: nowrap; }
     .pipeline li strong { min-width: 6.5em; }
     .pipeline li .detail { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .pipeline li .detail::before { content: "\2014"; margin: 0 .5em 0 .15em; opacity: .6; }
     .pipeline li .title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     .pipeline li.warn { color: var(--stopper); }
     .prompt-layout { display: grid; grid-template-columns: minmax(0, 75ch) minmax(16em, 1fr); gap: 0 32px; align-items: start; }
