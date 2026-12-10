@@ -133,6 +133,8 @@ subtest "pages and the index" => sub {
     like $index_html,
       qr/id="open-only".*<table class="summary">.*Show findings:.*<section class="pr"/s,
       "the open-only filter sits above the table, the finding filters above the cards";
+    like $index_html, qr{<button type="button" data-all="1">all</button>\s*<button [^>]*>none<},
+      "the finding filters can all be turned on or off at once";
     like $index_html, qr/<section class="pipeline" id="pipeline">/,
       "the index has the pipeline panel";
     like $index_html, qr/connect-src 'self'/,          "the panel may load pipeline.json";
@@ -195,7 +197,9 @@ subtest "pages have no expiry box when nothing expires soon" => sub {
         }
     );
     render_all( load_config($config_file) );
-    unlike $out->child("index.html")->slurp_utf8, qr/class="expiry"/;
+    my $index_html = $out->child("index.html")->slurp_utf8;
+    unlike $index_html, qr/class="expiry"/;
+    unlike $index_html, qr/id="open-only"/, "no open-only filter while no pull request is closed";
 };
 
 done_testing;

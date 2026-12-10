@@ -201,6 +201,8 @@ my $style = <<~'END';
     .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 16px; }
     .controls label { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); cursor: pointer; user-select: none; font-size: 13px; }
     .controls input { margin: 0; }
+    .controls button { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: inherit; cursor: pointer; }
+    .controls button:hover { border-color: currentColor; }
     table.summary { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); margin-bottom: 28px; font-size: 14px; }
     table.summary th, table.summary td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
     table.summary th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; user-select: none; }
@@ -265,6 +267,12 @@ my $script = <<~'END';
         }
     }
     document.addEventListener("change", apply);
+    document.addEventListener("click", event => {
+        const button = event.target.closest("button[data-all]");
+        if (!button) return;
+        for (const input of document.querySelectorAll("input[data-cat]")) input.checked = button.dataset.all === "1";
+        apply();
+    });
     const table = document.querySelector("table.summary");
     if (table) table.tHead.addEventListener("click", event => {
         const th = event.target.closest("th"), column = th.cellIndex, numeric = th.dataset.numeric;
@@ -427,13 +435,16 @@ sub finding_filters {
     return <<~"END";
     <div class="controls">
     <strong>Show findings:</strong>
+    <button type="button" data-all="1">all</button>
+    <button type="button" data-all="0">none</button>
     $boxes
     <label><input type="checkbox" id="hide-low"> hide low severity</label>
     </div>
     END
 }
 
-sub state_filter {
+sub state_filter (@reports) {
+    return "" if not grep $_->{state} =~ /\A(?:closed|merged)\z/, @reports;
     return <<~"END";
     <div class="controls">
     <strong>Show:</strong>
@@ -527,7 +538,7 @@ sub index_page ( $config, @reports ) {
     </div>
     </section>
     ${\ intro( $config, "", map $_->{revisions}[0], @reports ) }
-    ${\ state_filter() }
+    ${\ state_filter(@reports) }
     <div class="table-wrap">
     <table class="summary">
     <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th class="who">Author</th><th class="opened">Opened</th><th class="st">State</th>$heads</tr></thead>
