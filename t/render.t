@@ -130,7 +130,9 @@ subtest "pages and the index" => sub {
       "review times are machine-readable, with a readable fallback";
 
     my $index_html = $out->child("index.html")->slurp_utf8;
-    like $index_html, qr/id="open-only"/, "the index has the open-only filter";
+    like $index_html,
+      qr/id="open-only".*<table class="summary">.*Show findings:.*<section class="pr"/s,
+      "the open-only filter sits above the table, the finding filters above the cards";
     like $index_html, qr/<section class="pipeline" id="pipeline">/,
       "the index has the pipeline panel";
     like $index_html, qr/connect-src 'self'/,          "the panel may load pipeline.json";
