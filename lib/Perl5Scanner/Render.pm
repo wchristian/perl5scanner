@@ -101,6 +101,7 @@ sub revision ($dir) {
         model       => $meta->{model}       // "",
         model_id    => $meta->{model_id},
         claude_code => $meta->{claude_code_version},
+        model_name  => model_name($meta),
         written_by  => written_by($meta),
         cost_usd    => $meta->{cost_usd},
         blead_sha   => $meta->{blead_sha},
@@ -121,13 +122,16 @@ sub render_all ($config) {
     return @reports;
 }
 
-sub written_by ($meta) {
+sub model_name ($meta) {
     my $id = $meta->{model_id} // "";
-    my $name =
-      $id =~ /\Aclaude-([a-z]+)-(\d+)-(\d+)\z/
-      ? "Claude \u$1 $2.$3 ($id)"
+    return $id =~ /\Aclaude-([a-z]+)-(\d+)-(\d+)\z/
+      ? "Claude \u$1 $2.$3"
       : $id || $meta->{model} || "an unknown model";
-    return "$name in Claude Code"
+}
+
+sub written_by ($meta) {
+    my $id = $meta->{model_id} ? " ($meta->{model_id})" : "";
+    return model_name($meta) . "$id in Claude Code"    #
       . ( $meta->{claude_code_version} ? " $meta->{claude_code_version}" : "" );
 }
 
@@ -267,12 +271,12 @@ sub expiry_html ($config) {
 
 sub intro ( $config, @revisions ) {
     my %seen;
-    my $writers = join " or ", grep !$seen{$_}++, map $_->{written_by}, @revisions;
+    my $writers = join " or ", grep !$seen{$_}++, map $_->{model_name}, @revisions;
     my $code    = h( $config->{code_url} );
     my $legend  = join " ", map qq(<span class="tag $_">$categories{$_}</span>), @category_order;
     return expiry_html($config) . <<~"END";
     <div class="intro banner">
-    <p>These reports are written by ${\ h( $writers || "an LLM in Claude Code" ) } from each pull request's description, commits,
+    <p>These reports are written by ${\ h( $writers || "an LLM" ) } from each pull request's description, commits,
     discussion and diff, with read access to a checkout of blead. They may be wrong, and nothing in them is
     a requirement of the Perl project: use them or ignore them as you see fit. Findings marked
     <span class="checked">checked</span> were confirmed against the diff or blead by the LLM, not by a
