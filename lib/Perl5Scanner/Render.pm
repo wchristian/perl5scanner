@@ -105,7 +105,6 @@ sub revision ($dir) {
         model_id    => $meta->{model_id},
         claude_code => $meta->{claude_code_version},
         model_name  => model_name($meta),
-        written_by  => written_by($meta),
         cost_usd    => $meta->{cost_usd},
         blead_sha   => $meta->{blead_sha},
         review      => $review,
@@ -131,12 +130,6 @@ sub model_name ($meta) {
     return $id =~ /\Aclaude-([a-z]+)-(\d+)-(\d+)\z/
       ? "Claude \u$1 $2.$3"
       : $id || $meta->{model} || "an unknown model";
-}
-
-sub written_by ($meta) {
-    my $id = $meta->{model_id} ? " ($meta->{model_id})" : "";
-    return model_name($meta) . "$id in Claude Code"    #
-      . ( $meta->{claude_code_version} ? " $meta->{claude_code_version}" : "" );
 }
 
 sub index_row ($report) {
@@ -281,7 +274,7 @@ my $script = <<~'END';
     const pipeline = document.querySelector("#pipeline");
     if (pipeline) {
         let status;
-        const clock = date => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const clock = date => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
         const span = ms => {
             const seconds = Math.max(0, Math.round(ms / 1000)), minutes = Math.floor(seconds / 60);
             if (minutes >= 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
@@ -333,6 +326,25 @@ my $script = <<~'END';
         setInterval(load, 20000);
         setInterval(show, 1000);
     }
+    const relative = iso => {
+        const minutes = Math.round((Date.now() - new Date(iso)) / 60000), hours = Math.round(minutes / 60);
+        const days = Math.round(hours / 24);
+        if (minutes < 2) return "just now";
+        if (minutes < 60) return `${minutes} min ago`;
+        if (hours < 24) return `${hours} h ago`;
+        if (days < 2) return "yesterday";
+        if (days < 14) return `${days} days ago`;
+        if (days < 60) return `${Math.round(days / 7)} weeks ago`;
+        return `${Math.round(days / 30)} months ago`;
+    };
+    const relabel = () => {
+        for (const time of document.querySelectorAll("time[datetime]")) {
+            time.title = new Date(time.dateTime).toLocaleString([], { dateStyle: "long", timeStyle: "short", hourCycle: "h23" });
+            time.textContent = relative(time.dateTime);
+        }
+    };
+    relabel();
+    setInterval(relabel, 60000);
     END
 
 sub page ( $title, $body ) {
@@ -436,7 +448,6 @@ sub card ( $report, $report_link ) {
     my $latest = $report->{revisions}[0];
     my $review = $latest->{review};
     my $state  = h( $report->{state} );
-    my $cost   = defined $latest->{cost_usd} ? sprintf( ", \$%.2f", $latest->{cost_usd} )      : "";
     my $blead = $latest->{blead_sha} ? ", blead at " . h( substr $latest->{blead_sha}, 0, 10 ) : "";
     my $meta  = join " &middot; ", grep length, author_html($report), size($report);
     my $verdict =
@@ -450,7 +461,7 @@ sub card ( $report, $report_link ) {
     <h2>#$report->{number} ${\ h( $report->{title} ) }<span class="state $state">$state</span></h2>
     <div class="meta">$meta</div>
     <div class="links">${report_html}<a href="${\ h( $report->{url} ) }">pull request on GitHub &#8599;</a>
-    &middot; reviewed ${\ display_time( $latest->{reviewed_at} ) } with ${\ h( $latest->{written_by} ) }$cost$blead</div>
+    &middot; reviewed ${\ display_time( $latest->{reviewed_at} ) } with ${\ h( $latest->{model_name} ) }$blead</div>
     <p class="what">${\ inline_html( $review->{summary} ) }</p>
     $verdict
     ${\ findings_html( $latest ) }
@@ -572,7 +583,8 @@ sub table_row ($report) {
       . qq($cells</tr>\n);
 }
 
-sub display_time ($iso) { $iso =~ s/\A(\S{10})T(\d\d:\d\d).*/$1 $2 UTC/r }
+sub display_time ($iso)    #
+{ qq(<time datetime="$iso">) . ( $iso =~ s/\A(\S{10})T(\d\d:\d\d).*/$1 $2 UTC/r ) . "</time>" }
 
 sub count_cell ( $category, $count ) {
     return qq(<td class="n zero" data-sort="0">&middot;</td>) if not $count;
