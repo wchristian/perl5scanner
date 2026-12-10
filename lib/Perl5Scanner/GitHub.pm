@@ -1,0 +1,119 @@
+package Perl5Scanner::GitHub;
+use strictures 2;
+use experimental qw( signatures postderef );
+
+use Mu;
+use Pithub;
+
+=head1 NAME
+
+Perl5Scanner::GitHub - the few GitHub API calls perl5scanner needs
+
+=head1 SYNOPSIS
+
+    my $github = Perl5Scanner::GitHub->new( repo => "Perl/perl5", token => $token );
+    my @pulls  = $github->open_pulls;
+
+The token is optional for reading. Tests replace this class with a fake that has
+the same methods.
+
+=cut
+
+ro "repo";
+lazy token  => sub { undef };
+lazy pithub => sub ($self) {
+    my ( $user, $repo ) = split m{/}, $self->repo, 2;
+    return Pithub->new(
+        user            => $user,
+        repo            => $repo,
+        auto_pagination => 1,
+        $self->token ? ( token => $self->token ) : (),
+    );
+};
+
+sub _all ( $self, $result ) {
+    die "GitHub API error: " . $result->response->status_line . "\n" if not $result->success;
+    my @rows;
+    while ( my $row = $result->next ) { push @rows, $row }
+    return @rows;
+}
+
+sub _one ( $self, $result ) {
+    die "GitHub API error: " . $result->response->status_line . "\n" if not $result->success;
+    return $result->content;
+}
+
+=head1 METHODS
+
+=head2 open_pulls
+
+Returns the open pull requests as the API's hashrefs.
+
+=cut
+
+sub open_pulls ($self) {
+    my $pulls = $self->pithub->pull_requests;
+    return $self->_all( $pulls->list( params => { state => "open", per_page => 100 } ) );
+}
+
+=head2 pull
+
+    my $pull = $github->pull($number);
+
+=cut
+
+sub pull ( $self, $number )    #
+{ $self->_one( $self->pithub->pull_requests->get( pull_request_id => $number ) ) }
+
+=head2 pull_diff
+
+Returns the pull request's diff as text.
+
+=cut
+
+sub pull_diff ( $self, $number ) {
+    my $result = $self->pithub->pull_requests->get(
+        pull_request_id => $number,
+        headers         => { Accept => "application/vnd.github.diff" },
+    );
+    die "GitHub API error: " . $result->response->status_line . "\n" if not $result->success;
+    return $result->response->decoded_content;
+}
+
+=head2 pull_commits
+
+Returns the commits of the pull request, oldest first.
+
+=cut
+
+sub pull_commits ( $self, $number ) {
+    my $pulls   = $self->pithub->pull_requests;
+    my $commits = $pulls->commits( pull_request_id => $number, params => { per_page => 100 } );
+    return $self->_all($commits);
+}
+
+=head2 comments
+
+Returns the comments on the pull request's conversation.
+
+=cut
+
+sub comments ( $self, $number ) {
+    my $comments = $self->pithub->issues->comments;
+    return $self->_all( $comments->list( issue_id => $number, params => { per_page => 100 } ) );
+}
+
+=head2 create_comment
+
+    my $comment = $github->create_comment( $number, $body );
+
+Needs a token.
+
+=cut
+
+sub create_comment ( $self, $number, $body ) {
+    my $comments = $self->pithub->issues->comments;
+    return $self->_one( $comments->create( issue_id => $number, data => { body => $body } ) );
+}
+
+1;

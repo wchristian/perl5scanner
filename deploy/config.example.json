@@ -1,0 +1,18 @@
+{
+  "repo": "Perl/perl5",
+  "state_dir": "/var/lib/perl5scanner",
+  "out_dir": "/out",
+  "base_url": "http://p5review.example.org",
+  "prompt": "/opt/perl5scanner/prompt.md",
+  "claude_settings": "/opt/perl5scanner/deploy/claude-settings.json",
+  "model": "opus",
+  "max_new_per_run": 5,
+  "max_reviews_per_day": 20,
+  "max_diff_bytes": 400000,
+  "review_timeout": 900,
+  "review_attempts": 2,
+  "post_enabled": false,
+  "bot_login": "",
+  "github_token_file": "/home/p5post/.github-token",
+  "code_url": "https://github.com/wchristian/perl5scanner"
+}

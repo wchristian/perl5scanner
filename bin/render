@@ -1,0 +1,22 @@
+#!/usr/bin/perl
+use strictures 2;
+use experimental qw( signatures postderef );
+
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use Perl5Scanner 'config_from_env';
+use Perl5Scanner::Render 'render_all';
+
+=head1 NAME
+
+render - write the report pages and the index into the output directory
+
+=head1 SYNOPSIS
+
+    bin/render
+
+Prints nothing unless something fails.
+
+=cut
+
+render_all( config_from_env() );

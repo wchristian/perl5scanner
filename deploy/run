@@ -1,0 +1,37 @@
+#!/bin/bash
+# Runs the perl5scanner steps inside the chroot, each as its own user. Run as
+# root on the host, from cron. Keep this file and /opt/perl5scanner in the chroot
+# owned by root: root on the host executes them.
+set -euo pipefail
+
+root=${P5REVIEW_ROOT:-/srv/p5review/root}
+out=${P5REVIEW_OUT:-/var/www/p5review}
+claude_token=${P5REVIEW_CLAUDE_TOKEN:-/srv/p5review/claude-token}
+review_uid=2101  # p5review: runs Claude Code, has no GitHub token
+post_uid=2102    # p5post: talks to GitHub, never runs an LLM
+
+exec 9>/run/lock/p5review.lock
+flock -n 9 || exit 0
+
+mount_once() {  # source, mount point inside the chroot, mount options
+    mountpoint -q "$root/$2" || mount "${@:3}" "$1" "$root/$2"
+}
+mount_once proc proc -t proc
+mount_once /dev dev --bind
+mount_once "$out" out --bind
+cp /etc/resolv.conf "$root/etc/resolv.conf"
+install -d -o "$post_uid" -g "$post_uid" "$root/var/lib/perl5scanner/queue"
+install -d -o "$review_uid" -g "$review_uid" "$root/var/lib/perl5scanner/reviews"
+
+step() {  # uid, command...
+    local uid=$1 home
+    shift
+    home=$(chroot "$root" getent passwd "$uid" | cut -d: -f6)
+    chroot --userspec="$uid:$uid" "$root" /usr/bin/env -i HOME="$home" \
+        PATH="$home/.local/bin:/usr/bin:/bin" LC_ALL=C.UTF-8 DISABLE_AUTOUPDATER=1 "$@"
+}
+
+step "$post_uid" /opt/perl5scanner/bin/fetch
+step "$review_uid" /opt/perl5scanner/bin/review 3<"$claude_token"
+step "$post_uid" /opt/perl5scanner/bin/render
+step "$post_uid" /opt/perl5scanner/bin/post

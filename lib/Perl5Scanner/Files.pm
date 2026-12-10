@@ -1,0 +1,88 @@
+package Perl5Scanner::Files;
+use strictures 2;
+use experimental qw( signatures postderef );
+
+use Exporter 'import';
+use Cpanel::JSON::XS;
+use Path::Tiny 'path';
+use POSIX 'strftime';
+
+our @EXPORT_OK = qw( load_config read_json write_json now_iso today );
+
+=head1 NAME
+
+Perl5Scanner::Files - configuration, JSON files and timestamps shared by the perl5scanner steps
+
+=head1 FUNCTIONS
+
+=head2 load_config
+
+    my $config = load_config("/etc/perl5scanner.json");
+
+Reads the configuration and fills in defaults for every key it leaves out.
+See F<deploy/config.example.json> for the keys.
+
+=cut
+
+my %config_defaults = (
+    repo                => "Perl/perl5",
+    state_dir           => "/var/lib/perl5scanner",
+    out_dir             => "/out",
+    base_url            => "http://localhost",
+    prompt              => "/opt/perl5scanner/prompt.md",
+    claude_settings     => "/opt/perl5scanner/deploy/claude-settings.json",
+    model               => "opus",
+    max_new_per_run     => 5,
+    max_reviews_per_day => 20,
+    max_diff_bytes      => 400_000,
+    review_timeout      => 900,
+    review_attempts     => 2,
+    post_enabled        => 0,
+    bot_login           => "",
+    github_token_file   => "/home/p5post/.github-token",
+    code_url            => "https://github.com/wchristian/perl5scanner",
+);
+
+sub load_config ($file) { +{ %config_defaults, read_json($file)->%* } }
+
+=head2 read_json
+
+    my $data = read_json( $file, $default );
+
+Returns the decoded content of the file, or C<$default> if the file doesn't exist.
+
+=cut
+
+my $json = Cpanel::JSON::XS->new->utf8->canonical->pretty;
+
+sub read_json ( $file, $default = undef ) {
+    $file = path($file);
+    return $default if not $file->exists;
+    return $json->decode( $file->slurp_raw );
+}
+
+=head2 write_json
+
+    write_json( $file, $data );
+
+Writes the data atomically, creating missing parent directories.
+
+=cut
+
+sub write_json ( $file, $data ) {
+    $file = path($file);
+    $file->parent->mkpath;
+    $file->spew_raw( $json->encode($data) );
+    return;
+}
+
+=head2 now_iso, today
+
+UTC timestamps, C<2026-12-10T18:00:00Z> and C<2026-12-10>.
+
+=cut
+
+sub now_iso { strftime "%Y-%m-%dT%H:%M:%SZ", gmtime }
+sub today   { strftime "%Y-%m-%d",           gmtime }
+
+1;

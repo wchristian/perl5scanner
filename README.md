@@ -1,0 +1,56 @@
+# perl5scanner
+
+LLM review reports for pull requests to [Perl/perl5](https://github.com/Perl/perl5), linked from GitHub by a script that contains no LLM.
+
+The perl5 AI policy lets only people post on the project, and only text that doesn't read as LLM output. This tool keeps the LLM away from every post button:
+
+1. **fetch** (Perl) saves the first post, commit messages and diff of each new pull request revision.
+2. **review** runs Claude Code on those files. It may read them and nothing else: no shell, no network, no file writes, no GitHub token. Its answer is the report.
+3. **render** (Perl) turns the reports into static web pages and an index. LLM text goes through CommonMark's safe mode, which drops raw HTML and unsafe links, and every page has a Content-Security-Policy that allows no script, except the index's own sorting script, allowed by its hash.
+4. **post** (Perl) posts one fixed comment per pull request with the link to its report. It never posts LLM text. It only records dry runs until `post_enabled` is set.
+
+A pull request's content is untrusted input. If it contains a prompt injection, the worst it can do is spoil its own report.
+
+## Layout
+
+Everything runs in a Debian chroot, as two users:
+
+- `p5review` (uid 2101) runs Claude Code. It has no GitHub token. The Claude Code token lives outside the chroot, readable only by root, and reaches the review step as file descriptor 3.
+- `p5post` (uid 2102) runs fetch, render and post, and holds the GitHub token. It never runs an LLM.
+
+State is kept in `/var/lib/perl5scanner` inside the chroot:
+
+| Path | Owner | Content |
+| --- | --- | --- |
+| `queue/<number>/<sha>/pr.json`, `pr.diff` | p5post | what fetch saved |
+| `prs.json` | p5post | title, author and state of every known pull request |
+| `reviews/<number>/<sha>/` | p5review | `pr.md`, `pr.diff`, `review.md`, `meta.json`, `claude.json` |
+| `posted.json` | p5post | what post did per pull request |
+
+The pages go to `/out` in the chroot, a bind mount of the web server's document root.
+
+## Configuration
+
+`/etc/perl5scanner.json` in the chroot; see [deploy/config.example.json](deploy/config.example.json). Keys left out take the defaults in `lib/Perl5Scanner/Files.pm`. Limits: `max_new_per_run` new revisions per fetch, `max_reviews_per_day` Claude Code runs per day, `max_diff_bytes` per diff, `review_attempts` per revision.
+
+The review prompt is [prompt.md](prompt.md). The Claude Code permissions are in [deploy/claude-settings.json](deploy/claude-settings.json).
+
+## Setup
+
+On a Debian host with a 64-bit kernel, as root:
+
+1. Create the chroot with debootstrap (`--variant=minbase`) and install `ca-certificates curl git libcommonmark-perl libpithub-perl libcpanel-json-xs-perl libpath-tiny-perl libfeature-compat-try-perl libstrictures-perl libmu-perl perl-openssl-defaults`.
+2. In the chroot, create the users `p5review` (2101) and `p5post` (2102), and install Claude Code as `p5review` with Anthropic's installer.
+3. Copy this repository to `/opt/perl5scanner` in the chroot, owned by root and not writable by anyone else, because root on the host runs `deploy/run` from there.
+4. Write `/etc/perl5scanner.json` in the chroot.
+5. Put the Claude Code token (from `claude setup-token`) into `/srv/p5review/claude-token` on the host, mode 600, owned by root. For posting, put a GitHub token into `/home/p5post/.github-token` in the chroot, mode 600, owned by p5post.
+6. Create the document root (`/var/www/p5review`), owned by uid 2102, and add the vhost from [deploy/lighttpd.conf](deploy/lighttpd.conf).
+7. Install [deploy/cron](deploy/cron) as `/etc/cron.d/p5review`.
+
+`deploy/run` mounts what the chroot needs (`/proc`, `/dev`, the document root) and runs the four steps in order, each as its user, under a lock.
+
+## Tests
+
+    prove -l t
+
+The tests use a fake GitHub client and a fake `claude` command, so they need no network.

@@ -1,0 +1,30 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(./pr.md)",
+      "Read(./pr.diff)"
+    ],
+    "deny": [
+      "Bash",
+      "Edit",
+      "Write",
+      "NotebookEdit",
+      "WebFetch",
+      "WebSearch",
+      "Agent",
+      "Task",
+      "Read(//proc/**)",
+      "Read(//sys/**)",
+      "Read(//dev/**)",
+      "Read(//etc/**)",
+      "Read(//home/**)",
+      "Read(//opt/**)",
+      "Read(//var/lib/perl5scanner/queue/**)"
+    ]
+  },
+  "env": {
+    "DISABLE_AUTOUPDATER": "1",
+    "DISABLE_TELEMETRY": "1",
+    "DISABLE_ERROR_REPORTING": "1"
+  }
+}

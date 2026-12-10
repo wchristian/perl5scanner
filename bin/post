@@ -1,0 +1,31 @@
+#!/usr/bin/perl
+use strictures 2;
+use experimental qw( signatures postderef );
+
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use Perl5Scanner qw( config_from_env github_client );
+use Perl5Scanner::Post 'post_links';
+use Perl5Scanner::Render 'collect_reports';
+
+=head1 NAME
+
+post - link each open pull request to its report with one fixed comment
+
+=head1 SYNOPSIS
+
+    bin/post
+
+Run as the user that holds the GitHub token, after F<bin/render>. Only records
+dry runs unless C<post_enabled> is set. Prints one line per pull request it
+handled.
+
+=cut
+
+my $config = config_from_env();
+print "$_\n"
+  for post_links(
+    github  => github_client($config),
+    config  => $config,
+    reports => [ collect_reports($config) ]
+  );

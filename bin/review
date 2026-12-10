@@ -1,0 +1,40 @@
+#!/usr/bin/perl
+use strictures 2;
+use experimental qw( signatures postderef );
+
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use Perl5Scanner 'config_from_env';
+use Perl5Scanner::Review qw( pending_reviews reviews_started_today review_entry );
+
+=head1 NAME
+
+review - run Claude Code on queued perl5 pull request revisions
+
+=head1 SYNOPSIS
+
+    bin/review 3< /path/to/claude-token
+
+Run as the user without a GitHub token. The Claude Code token is read from file
+descriptor 3, if it is open, so that it never appears in a command line or in a
+file this user can read; otherwise Claude Code's own login is used. Stops at
+C<max_reviews_per_day>. Prints one line per review.
+
+=cut
+
+if ( open my $token_fd, "<&=", 3 ) {
+    my $token = <$token_fd> // "";
+    close $token_fd;
+    $ENV{CLAUDE_CODE_OAUTH_TOKEN} = $token =~ s/\s+//gr if $token =~ /\S/;
+}
+
+my $config = config_from_env();
+my $budget = $config->{max_reviews_per_day} - reviews_started_today($config);
+for my $pending ( pending_reviews($config) ) {
+    last if $budget-- <= 0;
+    my $meta = review_entry( $config, $pending );
+    printf "reviewed #%s %s: %s%s\n", $pending->{number}, $pending->{dir}->basename,
+      $meta->{status},
+      defined $meta->{cost_usd} ? sprintf( ", \$%.2f", $meta->{cost_usd} ) : "";
+    print "  permission denied: $_->{tool_name}\n" for $meta->{permission_denials}->@*;
+}

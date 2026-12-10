@@ -1,0 +1,24 @@
+#!/usr/bin/perl
+use strictures 2;
+use experimental qw( signatures postderef );
+
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use Perl5Scanner qw( config_from_env github_client );
+use Perl5Scanner::Fetch 'fetch_pulls';
+
+=head1 NAME
+
+fetch - queue new perl5 pull request revisions for review
+
+=head1 SYNOPSIS
+
+    bin/fetch
+
+Run as the user that holds the GitHub token. Prints one line per queued revision.
+
+=cut
+
+my $config = config_from_env();
+print "queued #$_->{number} $_->{head_sha}" . ( $_->{too_large} ? " (diff too large)" : "" ) . "\n"
+  for fetch_pulls( github => github_client($config), config => $config );
