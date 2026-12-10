@@ -130,9 +130,23 @@ subtest "pages and the index" => sub {
       "review times are machine-readable, with a readable fallback";
 
     my $index_html = $out->child("index.html")->slurp_utf8;
+    like $index_html, qr/<select id="author".*id="open-only".*<table class="summary">/s,
+      "the author and open-only filters sit above the table";
+    like $index_html, qr/<table class="summary">.*Show findings:.*<section class="pr"/s,
+      "the finding filters above the cards";
     like $index_html,
-      qr/id="open-only".*<table class="summary">.*Show findings:.*<section class="pr"/s,
-      "the open-only filter sits above the table, the finding filters above the cards";
+      qr{<option value="">all authors</option>\n<option value="x">\@x, Name 1 \(1\)</option>},
+      "the author filter lists each author with name and count";
+    like $index_html, qr{\@x, Name 1 \(1\)</option>\n<option value="y">\@y, Name 2 \(1\)</option>},
+      "sorted by login";
+    like $index_html, qr{</table>\n<button type="button" class="button more" id="more" hidden>},
+      "a show-more button below the table, which the script shows when rows are cut off";
+    like $index_html, qr/<tr data-author="x" data-state="merged">/, "table rows name their author";
+    like $index_html, qr/<section class="pr" id="pr2" data-author="y"/, "and so do cards";
+    like $index_html, qr{<span class="tag test"><span class="dot test"></span>test</span>},
+      "the category legend has colored dots";
+    like $index_html, qr{data-cat="test" checked><span class="dot test"></span>},
+      "and so do the finding filters";
     like $index_html, qr{<button type="button" data-all aria-pressed="true"[^>]*>all</button>},
       "one toggle turns all finding filters on or off";
     like $index_html, qr/<section class="pipeline" id="pipeline">/,
@@ -203,6 +217,7 @@ subtest "pages have no expiry box when nothing expires soon" => sub {
     my $index_html = $out->child("index.html")->slurp_utf8;
     unlike $index_html, qr/class="expiry"/;
     unlike $index_html, qr/id="open-only"/, "no open-only filter while no pull request is closed";
+    like $index_html,   qr/<select id="author"/, "but still the author filter";
 };
 
 done_testing;

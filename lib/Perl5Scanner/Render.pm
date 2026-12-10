@@ -205,8 +205,8 @@ my $style = <<~'END';
     .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 16px; }
     .controls label { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); cursor: pointer; user-select: none; font-size: 13px; }
     .controls input { margin: 0; }
-    .controls button { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: inherit; cursor: pointer; }
-    .controls button:hover { border-color: currentColor; }
+    .controls button, .controls select { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: inherit; cursor: pointer; }
+    .controls button:hover, .controls select:hover { border-color: currentColor; }
     .controls button[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--bg); }
     .controls button[aria-pressed="mixed"] { background: var(--muted); border-color: var(--muted); color: var(--bg); }
     table.summary { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); margin-bottom: 28px; font-size: 14px; }
@@ -221,6 +221,9 @@ my $style = <<~'END';
     table.summary td .state { margin-left: 0; }
     .table-wrap { overflow-x: auto; margin-bottom: 28px; }
     .table-wrap table.summary { margin-bottom: 0; }
+    table.summary tr.beyond { display: none; }
+    .more { font: inherit; font-size: 14px; background: var(--card); cursor: pointer; margin: 10px 0 0; }
+    .more[hidden] { display: none; }
     table.summary th.cat, table.summary td.n:not(.github) { width: 3.4em; padding-left: 2px; padding-right: 2px; text-align: center; }
     table.summary th.cat .tag { margin: 0; }
     table.summary th[aria-sort] { color: var(--fg); }
@@ -245,8 +248,10 @@ my $style = <<~'END';
     .intro .sev { margin-right: 0; }
     .legend p { margin: 0 0 10px; }
     .legend strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-    .legend-grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 2px 18px; }
-    .legend-grid .tag { margin: 0; }
+    .legend-grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 2px 12px; }
+    .legend-grid .tag { margin: 0; white-space: nowrap; }
+    .dot { display: inline-block; width: 1em; height: 1em; border-radius: 50%; background: var(--cat); vertical-align: -2px; }
+    .legend-grid .dot { margin-right: 6px; }
     .clean { color: var(--muted); font-style: italic; margin: 6px 0 0; }
     footer { color: var(--muted); font-size: 13px; margin-top: 32px; }
     @media (max-width: 760px) {
@@ -259,8 +264,10 @@ my $style = <<~'END';
     END
 $style .= join "", map category_style($_), @category_order;
 
-sub category_style ($category)    #
-{ ".tag.$category, .count.$category, ul.findings > li.$category { --cat: var(--$category); }\n" }
+sub category_style ($category) {
+    return ".tag.$category, .count.$category, .dot.$category, ul.findings > li.$category"
+      . " { --cat: var(--$category); }\n";
+}
 
 my $script = <<~'END';
     function apply() {
@@ -269,10 +276,12 @@ my $script = <<~'END';
         for (const toggle of document.querySelectorAll("button[data-all]"))
             toggle.setAttribute("aria-pressed", shown.size === boxes.length ? "true" : shown.size ? "mixed" : "false");
         const openOnly = document.querySelector("#open-only")?.checked;
+        const author = document.querySelector("#author")?.value;
         for (const li of document.querySelectorAll("li[data-cat]"))
             li.hidden = !shown.has(li.dataset.cat);
         for (const el of document.querySelectorAll("[data-state]"))
-            el.hidden = openOnly && el.dataset.state !== "open";
+            el.hidden = (openOnly && el.dataset.state !== "open") || (author && el.dataset.author !== author);
+        limitRows();
         for (const card of document.querySelectorAll("section.pr")) {
             const note = card.querySelector(".all-hidden");
             if (note) note.hidden = card.querySelectorAll("li[data-cat]:not([hidden])").length > 0;
@@ -296,7 +305,20 @@ my $script = <<~'END';
         const rows = [...table.tBodies[0].rows].sort((a, b) => numeric ? key(a) - key(b) : key(a).localeCompare(key(b)));
         if (direction === "descending") rows.reverse();
         table.tBodies[0].append(...rows);
+        limitRows();
     });
+    const more = document.querySelector("#more"), step = 25;
+    let limit = step;
+    function limitRows() {
+        if (!more) return;
+        const rows = [...table.tBodies[0].rows].filter(row => !row.hidden);
+        rows.forEach((row, index) => row.classList.toggle("beyond", index >= limit));
+        const left = rows.length - limit;
+        more.hidden = left <= 0;
+        more.textContent = `show ${Math.min(left, step)} more (${left} not shown)`;
+    }
+    if (more) more.addEventListener("click", () => { limit += step; limitRows(); });
+    limitRows();
     const pipeline = document.querySelector("#pipeline");
     if (pipeline) {
         let status;
@@ -435,7 +457,7 @@ sub intro ( $config, $root, @revisions ) {
     my %seen;
     my $writers = join " or ", grep !$seen{$_}++, map $_->{model_name}, @revisions;
     my $code    = h( $config->{code_url} );
-    my $legend  = join " ", map qq(<span class="tag $_">$categories{$_}</span>), @category_order;
+    my $legend  = join " ", map legend_entry($_), @category_order;
     return expiry_html($config) . <<~"END";
     <div class="intro banner">
     <p>These reports are written by ${\ h( $writers || "an LLM" ) } from each pull request's description, commits,
@@ -459,10 +481,13 @@ sub intro ( $config, $root, @revisions ) {
     END
 }
 
+sub legend_entry ($category) {
+    return qq(<span class="tag $category"><span class="dot $category"></span>)
+      . qq($categories{$category}</span>);
+}
+
 sub finding_filters {
-    my $boxes = join "\n",
-      map qq(<label><input type="checkbox" data-cat="$_" checked> $categories{$_}</label>),
-      @category_order;
+    my $boxes = join "\n", map filter_box($_), @category_order;
     return <<~"END";
     <div class="controls">
     <strong>Show findings:</strong>
@@ -472,14 +497,38 @@ sub finding_filters {
     END
 }
 
-sub state_filter (@reports) {
-    return "" if not grep $_->{state} =~ /\A(?:closed|merged)\z/, @reports;
+sub filter_box ($category) {
+    return qq(<label><input type="checkbox" data-cat="$category" checked>)
+      . qq(<span class="dot $category"></span>$categories{$category}</label>);
+}
+
+sub report_filters (@reports) {
+    my ( %count, %name );
+    for my $report ( grep $_->{author}, @reports ) {
+        $count{ $report->{author} }++;
+        $name{ $report->{author} } //= $report->{author_name};
+    }
+    my $options = join "\n", map author_option( $_, $name{$_}, $count{$_} ),
+      sort { lc $a cmp lc $b } keys %count;
+    my $open_only =
+      ( grep $_->{state} =~ /\A(?:closed|merged)\z/, @reports )
+      ? qq(<label><input type="checkbox" id="open-only"> open pull requests only</label>)
+      : "";
     return <<~"END";
     <div class="controls">
     <strong>Show:</strong>
-    <label><input type="checkbox" id="open-only"> open pull requests only</label>
+    <select id="author" aria-label="author">
+    <option value="">all authors</option>
+    $options
+    </select>
+    $open_only
     </div>
     END
+}
+
+sub author_option ( $login, $name, $count ) {
+    my $label = "\@$login" . ( $name ? ", $name" : "" ) . " ($count)";
+    return qq(<option value="${\ h($login) }">${\ h($label) }</option>);
 }
 
 sub author_html ($report) {
@@ -500,6 +549,7 @@ sub card ( $report, $report_link ) {
     my $latest = $report->{revisions}[0];
     my $review = $latest->{review};
     my $state  = h( $report->{state} );
+    my $author = h( $report->{author} // "" );
     my $blead = $latest->{blead_sha} ? ", blead at " . h( substr $latest->{blead_sha}, 0, 10 ) : "";
     my $meta  = join " &middot; ", grep length, author_html($report),
       ( $report->{created_at} ? "opened " . opened($report) : "" ), size($report);
@@ -510,7 +560,7 @@ sub card ( $report, $report_link ) {
     my $report_html =
       $report_link ? qq(<a href="pr/$report->{number}.html">report page</a> &middot; ) : "";
     return <<~"END";
-    <section class="pr" id="pr$report->{number}" data-state="$state">
+    <section class="pr" id="pr$report->{number}" data-author="$author" data-state="$state">
     <h2>#$report->{number} ${\ h( $report->{title} ) }<span class="state $state">$state</span></h2>
     <div class="meta">$meta</div>
     <div class="links">${report_html}<a href="${\ h( $report->{url} ) }">pull request on GitHub &#8599;</a>
@@ -568,13 +618,14 @@ sub index_page ( $config, @reports ) {
     </div>
     </section>
     ${\ intro( $config, "", map $_->{revisions}[0], @reports ) }
-    ${\ state_filter(@reports) }
+    ${\ report_filters(@reports) }
     <div class="table-wrap">
     <table class="summary">
     <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th class="who">Author</th><th class="opened" aria-sort="descending">Opened</th><th class="st">State</th>$heads</tr></thead>
     <tbody>
     $rows</tbody>
     </table>
+    <button type="button" class="button more" id="more" hidden>show more</button>
     </div>
     ${\ finding_filters() }
     $cards
@@ -631,10 +682,11 @@ sub column_head ($category) {
 sub table_row ($report) {
     my $counts = $report->{revisions}[0]{counts};
     my $state  = h( $report->{state} );
+    my $author = h( $report->{author} // "" );
     my $cells  = join "", map count_cell( $_, $counts->{$_} ), @category_order;
     my $number = $report->{number};
     return
-        qq(<tr data-state="$state"><td class="n github" data-sort="$number">)
+        qq(<tr data-author="$author" data-state="$state"><td class="n github" data-sort="$number">)
       . qq(<a href="${\ h( $report->{url} ) }">#$number&nbsp;&#8599;</a></td>)
       . qq(<td><a href="pr/$number.html">${\ h( $report->{title} ) }</a></td>)
       . qq(<td class="who">${\ author_html($report) }</td>)
