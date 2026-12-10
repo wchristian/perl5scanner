@@ -236,7 +236,7 @@ my $style = <<~'END';
     .sev.high { color: var(--high); } .sev.med { color: var(--med); } .sev.low { color: var(--low); }
     .checked { color: var(--comment); }
     .intro .sev, .intro .checked { margin-right: 0; }
-    .legend p { margin: 0 0 10px; text-align: left; }
+    .legend p { margin: 0 0 10px; }
     .legend strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
     .legend .tag { margin-right: 10px; }
     .clean { color: var(--muted); font-style: italic; margin: 6px 0 0; }
