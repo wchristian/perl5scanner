@@ -154,6 +154,9 @@ subtest "pages and the index" => sub {
       "authors are linked as \@login, with their name";
     like $index_html, qr{<td class="opened" data-sort="2026-11-02T08:00:00Z"><time },
       "the table says when a pull request was opened";
+    like $index_html, qr{<th class="opened" aria-sort="descending">},
+      "the table starts sorted by opening date, newest first";
+    unlike $index_html, qr/Click a column/;
     like $index_html, qr{opened <time datetime="2026-11-02T08:00:00Z">}, "and so does its card";
     like $index_html, qr{<p class="verdict">Needs work\.</p>\s*<ul class="findings">},
       "the verdict comes before the findings";

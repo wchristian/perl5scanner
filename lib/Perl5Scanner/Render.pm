@@ -217,6 +217,9 @@ my $style = <<~'END';
     .table-wrap table.summary { margin-bottom: 0; }
     table.summary th.cat, table.summary td.n:not(.github) { width: 3.4em; padding-left: 2px; padding-right: 2px; text-align: center; }
     table.summary th.cat .tag { margin: 0; }
+    table.summary th[aria-sort] { color: var(--fg); }
+    table.summary th[aria-sort="ascending"]::after { content: " \25B2"; font-size: 9px; }
+    table.summary th[aria-sort="descending"]::after { content: " \25BC"; font-size: 9px; }
     .who .name { color: var(--muted); font-size: 13px; }
     .count { display: inline-block; min-width: 1.8em; padding: 0 5px; border-radius: 999px; font-weight: 700; color: var(--card); background: var(--cat); }
     .zero { color: var(--muted); opacity: .5; }
@@ -276,10 +279,12 @@ my $script = <<~'END';
     const table = document.querySelector("table.summary");
     if (table) table.tHead.addEventListener("click", event => {
         const th = event.target.closest("th"), column = th.cellIndex, numeric = th.dataset.numeric;
-        const direction = th.dataset.direction = th.dataset.direction === "asc" ? "desc" : "asc";
+        const direction = th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
+        for (const other of th.parentNode.cells) other.removeAttribute("aria-sort");
+        th.setAttribute("aria-sort", direction);
         const key = row => row.cells[column].dataset.sort ?? row.cells[column].textContent;
         const rows = [...table.tBodies[0].rows].sort((a, b) => numeric ? key(a) - key(b) : key(a).localeCompare(key(b)));
-        if (direction === "desc") rows.reverse();
+        if (direction === "descending") rows.reverse();
         table.tBodies[0].append(...rows);
     });
     const pipeline = document.querySelector("#pipeline");
@@ -523,13 +528,14 @@ sub report_page ( $config, $report ) {
 }
 
 sub index_page ( $config, @reports ) {
-    my $rows  = join "", map table_row($_), @reports;
+    my $rows = join "", map table_row($_),
+      sort { ( $b->{created_at} // "" ) cmp( $a->{created_at} // "" ) } @reports;
     my $cards = join "", map card( $_, 1 ), @reports;
     my $heads = join "", map column_head($_), @category_order;
     return page( "LLM Reviews of Perl5 Pull Requests", <<~"END" );
     <h1>LLM Reviews of Perl5 Pull Requests</h1>
     <p class="sub">${\ scalar @reports } pull requests reviewed, updated ${\ display_time( now_iso() ) }.
-    Also as <a href="index.json">JSON</a>. Click a column heading to sort.</p>
+    Also as <a href="index.json">JSON</a>.</p>
     <section class="pipeline" id="pipeline">
     <h2>Pipeline</h2>
     <div class="pipeline-columns">
@@ -541,7 +547,7 @@ sub index_page ( $config, @reports ) {
     ${\ state_filter(@reports) }
     <div class="table-wrap">
     <table class="summary">
-    <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th class="who">Author</th><th class="opened">Opened</th><th class="st">State</th>$heads</tr></thead>
+    <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th class="who">Author</th><th class="opened" aria-sort="descending">Opened</th><th class="st">State</th>$heads</tr></thead>
     <tbody>
     $rows</tbody>
     </table>
