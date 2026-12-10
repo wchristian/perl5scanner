@@ -177,6 +177,10 @@ my $style = <<~'END';
     .intro { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 20px; margin-bottom: 20px; }
     .intro p { margin: 6px 0; }
     .banner { background: var(--banner); border-color: var(--banner-line); }
+    .source { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--test); border-radius: 10px; padding: 12px 20px; margin-bottom: 20px; }
+    .source p { margin: 6px 0; }
+    .button { display: inline-block; margin: 2px 8px 2px 0; padding: 5px 14px; border: 1px solid var(--test); border-radius: 6px; color: var(--test); font-weight: 600; text-decoration: none; }
+    .button:hover { background: var(--test); color: var(--card); }
     .expiry { background: var(--card); border: 2px solid var(--stopper); border-radius: 10px; padding: 10px 20px; margin-bottom: 20px; }
     .expiry p { margin: 4px 0; }
     .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 16px; }
@@ -280,10 +284,15 @@ sub intro ( $config, @revisions ) {
     discussion and diff, with read access to a checkout of blead. They may be wrong, and nothing in them is
     a requirement of the Perl project: use them or ignore them as you see fit. Findings marked
     <span class="checked">checked</span> were confirmed against the diff or blead by the LLM, not by a
-    person.
-    Source: <a href="$code">$code</a></p>
+    person.</p>
     <p>Categories: $legend. Severity <span class="sev high">high</span> <span class="sev med">med</span>
     <span class="sev low">low</span> is the LLM's judgment of how much a finding matters.</p>
+    </div>
+    <div class="source">
+    <p><strong>Source code, bug reports and questions</strong><br>
+    The code that fetches, reviews and publishes these reports is public. Problems with a report, ideas
+    and requests for help go to its issue tracker.</p>
+    <p><a class="button" href="$code">Source on GitHub</a> <a class="button" href="$code/issues">Report a problem or ask</a></p>
     </div>
     END
 }

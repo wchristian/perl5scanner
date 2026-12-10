@@ -111,6 +111,9 @@ subtest "pages and the index" => sub {
     like $index_html, qr/Old &lt;b&gt;one&lt;\/b&gt;/,            "titles are escaped";
     like $index_html, qr/<a href="pr\/1\.html">report page<\/a>/, "the report link says what it is";
     like $index_html,
+qr{<div class="source">.*<a class="button" href="https://github.com/wchristian/perl5scanner/issues">}s,
+      "the source box links the issue tracker";
+    like $index_html,
       qr{"merged"><td class="n github"[^>]*><a href="https://u/1">#1&nbsp;&#8599;</a>},
       "the first column links the pull request on GitHub";
     like $index_html, qr/written by Claude Opus 5\.5 from/, "the header names the model";
