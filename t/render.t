@@ -143,10 +143,8 @@ subtest "pages and the index" => sub {
       "a show-more button below the table, which the script shows when rows are cut off";
     like $index_html, qr/<tr data-author="x" data-state="merged">/, "table rows name their author";
     like $index_html, qr/<section class="pr" id="pr2" data-author="y"/, "and so do cards";
-    like $index_html, qr{<span class="tag test"><span class="dot test"></span>test</span>},
-      "the category legend has colored dots";
     like $index_html, qr{data-cat="test" checked><span class="dot test"></span>},
-      "and so do the finding filters";
+      "the finding filters have colored dots";
     like $index_html, qr{<button type="button" data-all aria-pressed="true"[^>]*>all</button>},
       "one toggle turns all finding filters on or off";
     like $index_html, qr/<section class="pipeline" id="pipeline">/,

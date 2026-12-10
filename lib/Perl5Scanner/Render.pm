@@ -248,11 +248,9 @@ my $style = <<~'END';
     .intro .sev { margin-right: 0; }
     .legend p { margin: 0 0 10px; }
     .legend strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-    .legend-grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 2px 12px; }
-    .legend-grid .tag { margin: 0; white-space: nowrap; }
-    .dot { display: inline-block; width: 1em; height: 1em; border-radius: 50%; background: var(--cat); vertical-align: -2px; }
-    .legend-grid .dot { margin-right: 6px; }
-    .clean { color: var(--muted); font-style: italic; margin: 6px 0 0; }
+    .legend-grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; justify-items: start; gap: 4px 8px; }
+    .legend-grid .tag { margin: 0; white-space: nowrap; padding: 1px 8px; border-radius: 999px; color: var(--card); background: var(--cat); }
+    .dot { display: inline-block; width: 1em; height: 1em; border-radius: 50%; background: var(--cat); vertical-align: -2px; }    .clean { color: var(--muted); font-style: italic; margin: 6px 0 0; }
     footer { color: var(--muted); font-size: 13px; margin-top: 32px; }
     @media (max-width: 760px) {
       main { padding: 20px 12px 60px; }
@@ -481,10 +479,7 @@ sub intro ( $config, $root, @revisions ) {
     END
 }
 
-sub legend_entry ($category) {
-    return qq(<span class="tag $category"><span class="dot $category"></span>)
-      . qq($categories{$category}</span>);
-}
+sub legend_entry ($category) { qq(<span class="tag $category">$categories{$category}</span>) }
 
 sub finding_filters {
     my $boxes = join "\n", map filter_box($_), @category_order;
