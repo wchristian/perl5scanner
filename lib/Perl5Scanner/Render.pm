@@ -187,8 +187,8 @@ my $style = <<~'END';
     .source { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--test); border-radius: 10px; padding: 12px 20px; margin-bottom: 20px; }
     .pipeline { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 20px; margin-bottom: 20px; font-size: 14px; }
     .pipeline h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 4px; }
-    .pipeline ul { list-style: none; padding: 0; margin: 0; }
-    .pipeline li { margin: 2px 0; font-variant-numeric: tabular-nums; }
+    .pipeline ul { list-style: none; padding: 0; margin: 0; columns: 2 22em; column-gap: 40px; }
+    .pipeline li { margin: 2px 0; font-variant-numeric: tabular-nums; break-inside: avoid; }
     .pipeline li.warn { color: var(--stopper); }
     .prompt-layout { display: grid; grid-template-columns: minmax(0, 75ch) minmax(16em, 1fr); gap: 0 32px; align-items: start; }
     .prompt-text { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px 24px; }
