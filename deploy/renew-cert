@@ -30,8 +30,6 @@ C<P5REVIEW_ROOT> and C<CERT_NAME> override the chroot and the certificate name.
 =cut
 
 $ENV{PATH} = "/usr/sbin:/usr/bin:/sbin:/bin";
-# Keeps the private key unreadable to others while it is written.
-umask 077;
 my $root  = path( $ENV{P5REVIEW_ROOT} || "/srv/p5review/root" );
 my $name  = $ENV{CERT_NAME} || "marketequalizer";
 my $certs = path("/etc/lighttpd/certs");
@@ -56,8 +54,11 @@ my $pem       = $live->child("privkey.pem")->slurp_raw . $live->child("cert.pem"
 my $installed = $certs->child("$name.pem");
 exit if $installed->exists and $installed->slurp_raw eq $pem;
 $certs->child("chain.pem")->spew_raw( $live->child("chain.pem")->slurp_raw );
-$certs->child("chain.pem")->chmod(0644);
+# Only the file with the private key must stay unreadable to others, also while
+# it is written; certificate.json above has to be readable by the render step.
+my $umask = umask 077;
 $installed->spew_raw($pem);
+umask $umask;
 run_command( "systemctl", "reload", "lighttpd" );
 print "installed a renewed certificate and reloaded lighttpd\n";
 
