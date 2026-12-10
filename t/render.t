@@ -133,8 +133,8 @@ subtest "pages and the index" => sub {
     like $index_html,
       qr/id="open-only".*<table class="summary">.*Show findings:.*<section class="pr"/s,
       "the open-only filter sits above the table, the finding filters above the cards";
-    like $index_html, qr{<button type="button" data-all="1">all</button>\s*<button [^>]*>none<},
-      "the finding filters can all be turned on or off at once";
+    like $index_html, qr{<button type="button" data-all aria-pressed="true"[^>]*>all</button>},
+      "one toggle turns all finding filters on or off";
     like $index_html, qr/<section class="pipeline" id="pipeline">/,
       "the index has the pipeline panel";
     like $index_html, qr/connect-src 'self'/,          "the panel may load pipeline.json";

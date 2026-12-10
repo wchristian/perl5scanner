@@ -203,6 +203,8 @@ my $style = <<~'END';
     .controls input { margin: 0; }
     .controls button { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: inherit; cursor: pointer; }
     .controls button:hover { border-color: currentColor; }
+    .controls button[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--bg); }
+    .controls button[aria-pressed="mixed"] { background: var(--muted); border-color: var(--muted); color: var(--bg); }
     table.summary { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); margin-bottom: 28px; font-size: 14px; }
     table.summary th, table.summary td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
     table.summary th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; user-select: none; }
@@ -258,7 +260,10 @@ sub category_style ($category)    #
 
 my $script = <<~'END';
     function apply() {
-        const shown = new Set([...document.querySelectorAll("input[data-cat]")].filter(i => i.checked).map(i => i.dataset.cat));
+        const boxes = [...document.querySelectorAll("input[data-cat]")];
+        const shown = new Set(boxes.filter(i => i.checked).map(i => i.dataset.cat));
+        for (const toggle of document.querySelectorAll("button[data-all]"))
+            toggle.setAttribute("aria-pressed", shown.size === boxes.length ? "true" : shown.size ? "mixed" : "false");
         const openOnly = document.querySelector("#open-only")?.checked, hideLow = document.querySelector("#hide-low").checked;
         for (const li of document.querySelectorAll("li[data-cat]"))
             li.hidden = !shown.has(li.dataset.cat) || (hideLow && li.dataset.sev === "low");
@@ -271,9 +276,10 @@ my $script = <<~'END';
     }
     document.addEventListener("change", apply);
     document.addEventListener("click", event => {
-        const button = event.target.closest("button[data-all]");
-        if (!button) return;
-        for (const input of document.querySelectorAll("input[data-cat]")) input.checked = button.dataset.all === "1";
+        const toggle = event.target.closest("button[data-all]");
+        if (!toggle) return;
+        const on = toggle.getAttribute("aria-pressed") !== "true";
+        for (const input of document.querySelectorAll("input[data-cat]")) input.checked = on;
         apply();
     });
     const table = document.querySelector("table.summary");
@@ -440,8 +446,7 @@ sub finding_filters {
     return <<~"END";
     <div class="controls">
     <strong>Show findings:</strong>
-    <button type="button" data-all="1">all</button>
-    <button type="button" data-all="0">none</button>
+    <button type="button" data-all aria-pressed="true" title="turn all categories on or off">all</button>
     $boxes
     <label><input type="checkbox" id="hide-low"> hide low severity</label>
     </div>
