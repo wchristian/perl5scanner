@@ -18,7 +18,7 @@ run - run the perl5scanner steps inside the chroot, each as its own user
 
     /srv/p5review/root/opt/perl5scanner/deploy/run
 
-Run as root on the host, every 15 minutes from cron (see F<deploy/cron>). Exits
+Run as root on the host, every 5 minutes from cron (see F<deploy/cron>). Exits
 at once if the previous run still holds the lock. Mounts what the chroot needs,
 then runs F<bin/fetch> and F<bin/review> in turns, one review at a time with a
 F<bin/render> after each, so that a pull request opened during a run is

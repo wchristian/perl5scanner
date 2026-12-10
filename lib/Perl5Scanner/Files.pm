@@ -47,7 +47,7 @@ my %config_defaults = (
     claude_token_expires     => "",
     token_warning_days       => 30,
     certificate_warning_days => 21,
-    schedule_minutes         => 15,
+    schedule_minutes         => 5,
 );
 
 sub load_config ($file) { +{ %config_defaults, read_json($file)->%* } }

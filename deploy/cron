@@ -1,2 +1,2 @@
 # /etc/cron.d/p5review on the host
-*/15 * * * * root /srv/p5review/root/opt/perl5scanner/deploy/run
+*/5 * * * * root /srv/p5review/root/opt/perl5scanner/deploy/run
