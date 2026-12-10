@@ -14,5 +14,8 @@
   "post_enabled": false,
   "bot_login": "",
   "github_token_file": "/home/p5post/.github-token",
-  "code_url": "https://github.com/wchristian/perl5scanner"
+  "code_url": "https://github.com/wchristian/perl5scanner",
+  "checkout_dir": "/var/lib/perl5scanner/perl5",
+  "checkout_url": "https://github.com/Perl/perl5.git",
+  "checkout_branch": "blead"
 }

@@ -41,6 +41,9 @@ my %config_defaults = (
     bot_login           => "",
     github_token_file   => "/home/p5post/.github-token",
     code_url            => "https://github.com/wchristian/perl5scanner",
+    checkout_dir        => "/var/lib/perl5scanner/perl5",
+    checkout_url        => "https://github.com/Perl/perl5.git",
+    checkout_branch     => "blead",
 );
 
 sub load_config ($file) { +{ %config_defaults, read_json($file)->%* } }

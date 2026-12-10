@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "Read(./pr.md)",
-      "Read(./pr.diff)"
+      "Read(./pr.diff)",
+      "Read(//var/lib/perl5scanner/perl5/**)"
     ],
     "deny": [
       "Bash",

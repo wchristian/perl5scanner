@@ -8,6 +8,7 @@ use Digest::SHA 'sha256_base64';
 use HTML::Entities 'encode_entities';
 use Path::Tiny 'path';
 use Perl5Scanner::Files qw( read_json write_json now_iso );
+use Perl5Scanner::Review '%categories';
 
 our @EXPORT_OK = qw( markdown_html count_findings collect_reports render_all );
 
@@ -19,51 +20,47 @@ Perl5Scanner::Render - turn reviews into the public report pages and the index
 
     my @reports = render_all($config);
 
-Writes C<pr/E<lt>numberE<gt>.html> for every pull request with a review, holding
-all its reviewed revisions newest first, plus C<index.html> and C<index.json>
-listing them all, into the output directory. Review text is LLM output, so it is
-rendered by CommonMark, which drops raw HTML and unsafe links, and every page
-carries a Content-Security-Policy that allows no script, except the index's own
-sorting script, which is allowed by its hash.
+Writes C<pr/E<lt>numberE<gt>.html> for every reviewed pull request, plus
+C<index.html>, with a summary table and every report, and C<index.json>, into
+the output directory. Review text is LLM output, so it is rendered by
+CommonMark, which drops raw HTML and unsafe links, and every page carries a
+Content-Security-Policy that allows no script but the page's own filter and
+sort script, allowed by its hash.
 
 =cut
 
+my @category_order = qw( stopper code test doc comment contributor );
+
 sub markdown_html ($markdown) { CommonMark->markdown_to_html($markdown) }
+
+sub inline_html ($markdown) {
+    my $html = markdown_html( $markdown // "" );
+    $html =~ s{\A<p>(.*)</p>\n\z}{$1}s if ( () = $html =~ /<p>/g ) == 1;
+    return $html;
+}
 
 sub h ($text) { encode_entities( $text // "", q(<>&"') ) }
 
 =head2 count_findings
 
-    my $counts = count_findings($markdown);    # { show_stoppers => 1, other => 4 }
+    my $counts = count_findings($review);    # { stopper => 1, code => 2, ... }
 
-Counts the top-level list items under the review's second-level headings. Items
-under a heading containing "show stopper" count as show stoppers, those under
-"Summary" and "Notes for the contributor" count as neither, the rest as other
-findings.
+Counts the review's findings per category.
 
 =cut
 
-sub count_findings ($markdown) {
-    my %counts = ( show_stoppers => 0, other => 0 );
-    my $section;
-    for my $line ( split /\n/, $markdown ) {
-        if ( $line =~ /\A##\s+(.*)/ ) { $section = section_kind($1); next }
-        $counts{$section}++ if $section and $line =~ /\A[-*]\s+\S/;
-    }
+sub count_findings ($review) {
+    my %counts = map +( $_ => 0 ), @category_order;
+    $counts{ $_->{category} }++ for $review->{findings}->@*;
     return \%counts;
-}
-
-sub section_kind ($heading) {
-    return "show_stoppers" if $heading =~ /show\s*-?\s*stopper/i;
-    return undef           if $heading =~ /\Asummary|notes for the contributor/i;
-    return "other";
 }
 
 =head2 collect_reports
 
-Returns one hashref per pull request with a review: its C<prs.json> data plus
-C<revisions>, newest first, each with sha, status, timestamps, cost, Markdown and
-counts.
+Returns one hashref per reviewed pull request, newest pull request first: its
+C<prs.json> data, size and author name from its queue entry, and C<revisions>,
+newest first, each with sha, status, timestamps, model, cost, blead commit,
+review and counts.
 
 =cut
 
@@ -75,43 +72,43 @@ sub collect_reports ($config) {
     my @reports;
     for my $pr_dir ( grep -d, $reviews->children ) {
         my @revisions = sort { $b->{reviewed_at} cmp $a->{reviewed_at} }
-          map revision( $_, $state_dir ), grep $_->child("review.md")->exists, $pr_dir->children;
+          map revision($_), grep $_->child("review.json")->exists, $pr_dir->children;
         next if not @revisions;
         my $number = $pr_dir->basename;
+        my $pull =
+          read_json( $state_dir->child( queue => $number, $revisions[0]{sha}, "pr.json" ), {} );
         push @reports,
           {
-            ( $prs->{$number} // fallback_summary( $state_dir, $number, $revisions[0] ) )->%*,
+            $pull->%{qw( title author author_name url additions deletions changed_files )},
+            state => "unknown",
+            ( $prs->{$number} // {} )->%*,
             number    => 0 + $number,
-            revisions => \@revisions
+            revisions => \@revisions,
           };
     }
-    return sort { $b->{revisions}[0]{reviewed_at} cmp $a->{revisions}[0]{reviewed_at} } @reports;
+    return sort { $b->{number} <=> $a->{number} } @reports;
 }
 
-sub revision ( $dir, $state_dir ) {
-    my $meta     = read_json( $dir->child("meta.json"), {} );
-    my $markdown = $dir->child("review.md")->slurp_utf8;
+sub revision ($dir) {
+    my $meta   = read_json( $dir->child("meta.json"), {} );
+    my $review = read_json( $dir->child("review.json") );
     return {
         sha         => $dir->basename,
         status      => $meta->{status}      // "reviewed",
         reviewed_at => $meta->{reviewed_at} // "",
         model       => $meta->{model}       // "",
         cost_usd    => $meta->{cost_usd},
-        markdown    => $markdown,
-        counts      => count_findings($markdown),
+        blead_sha   => $meta->{blead_sha},
+        review      => $review,
+        counts      => count_findings($review),
     };
-}
-
-sub fallback_summary ( $state_dir, $number, $revision ) {
-    my $pull = read_json( $state_dir->child( queue => $number, $revision->{sha}, "pr.json" ), {} );
-    return { $pull->%{qw( title author url )}, state => "unknown" };
 }
 
 sub render_all ($config) {
     my $out     = path( $config->{out_dir} );
     my @reports = collect_reports($config);
-    $out->child( pr => "$_->{number}.html" )->touchpath->spew_utf8( report_page( $config, $_ ) )
-      for @reports;
+    $out->child("pr")->mkpath;
+    $out->child( pr => "$_->{number}.html" )->spew_utf8( report_page( $config, $_ ) ) for @reports;
     $out->child("index.html")->spew_utf8( index_page( $config, @reports ) );
     write_json( $out->child("index.json"), [ map index_row($_), @reports ] );
     return @reports;
@@ -120,135 +117,257 @@ sub render_all ($config) {
 sub index_row ($report) {
     my $latest = $report->{revisions}[0];
     return {
-        $report->%{qw( number title author url state )},
-        revisions     => scalar $report->{revisions}->@*,
+        $report->%{
+            qw( number title author author_name url state additions deletions changed_files )},
         reviewed_at   => $latest->{reviewed_at},
         head_sha      => $latest->{sha},
+        blead_sha     => $latest->{blead_sha},
         status        => $latest->{status},
-        show_stoppers => $latest->{counts}{show_stoppers},
-        other         => $latest->{counts}{other},
+        counts        => $latest->{counts},
+        show_stoppers => $latest->{counts}{stopper},
+        summary       => $latest->{review}{summary},
+        verdict       => $latest->{review}{verdict},
         report        => "pr/$report->{number}.html",
     };
 }
 
 my $style = <<~'END';
-    body { font-family: system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #222; }
-    .banner { background: #fff6d8; border: 1px solid #e6cf7a; padding: .75rem 1rem; border-radius: 4px; }
-    table { border-collapse: collapse; width: 100%; }
-    th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid #ddd; vertical-align: top; }
-    th { cursor: pointer; user-select: none; }
-    td.num { text-align: right; }
-    .stop { color: #b00020; font-weight: bold; }
-    pre { background: #f4f4f4; padding: .5rem; overflow-x: auto; }
-    code { background: #f4f4f4; }
-    section.revision { border-top: 2px solid #ccc; margin-top: 2rem; }
-    .meta { color: #666; font-size: .9em; }
+    :root {
+      --bg: #fbfaf8; --fg: #1d1d1f; --muted: #6b6b70; --card: #ffffff; --line: #e4e2dd;
+      --stopper: #b3261e; --code: #9a5b00; --test: #1f6fb2; --doc: #5b3fa0; --comment: #2e7d4f; --contributor: #6b6b70;
+      --high: #b3261e; --med: #b26a00; --low: #6b6b70; --banner: #fff6d8; --banner-line: #e6cf7a;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #161618; --fg: #ececee; --muted: #9a9aa2; --card: #1f1f22; --line: #333338;
+        --stopper: #ff6b61; --code: #f0a640; --test: #6fb2f0; --doc: #b49cf0; --comment: #6fd19a; --contributor: #9a9aa2;
+        --high: #ff6b61; --med: #f0a640; --low: #9a9aa2; --banner: #2c2716; --banner-line: #5c4f22; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+    main { max-width: 1100px; margin: 0 auto; padding: 32px 20px 80px; }
+    h1 { font-size: 26px; margin: 0 0 6px; }
+    .sub { color: var(--muted); margin: 0 0 20px; }
+    a { color: inherit; }
+    code { font: 13px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; background: color-mix(in srgb, var(--line) 50%, transparent); padding: 1px 4px; border-radius: 4px; }
+    pre { background: color-mix(in srgb, var(--line) 50%, transparent); padding: 8px; overflow-x: auto; border-radius: 6px; }
+    pre code { background: none; padding: 0; }
+    .intro { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 20px; margin-bottom: 20px; }
+    .intro p { margin: 6px 0; }
+    .banner { background: var(--banner); border-color: var(--banner-line); }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 16px; }
+    .controls label { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); cursor: pointer; user-select: none; font-size: 13px; }
+    .controls input { margin: 0; }
+    table.summary { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); margin-bottom: 28px; font-size: 14px; }
+    table.summary th, table.summary td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    table.summary th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; user-select: none; }
+    table.summary td.n { text-align: center; font-variant-numeric: tabular-nums; }
+    td.stop { color: var(--stopper); font-weight: 700; }
+    .zero { color: var(--muted); opacity: .5; }
+    .pr { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; margin-bottom: 16px; }
+    .pr h2 { font-size: 18px; margin: 0 0 4px; }
+    .meta, .links { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+    .links a { color: var(--fg); }
+    .state { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 2px; }
+    .state.open { color: var(--comment); } .state.merged { color: var(--doc); } .state.closed { color: var(--muted); }
+    .what { margin: 6px 0 10px; }
+    .verdict { margin: 10px 0 0; font-weight: 600; }
+    ul.findings { list-style: none; padding: 0; margin: 8px 0 0; }
+    ul.findings li { padding: 7px 0 7px 12px; border-left: 3px solid var(--line); margin: 6px 0; }
+    .tag { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
+    .sev, .checked { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; margin-right: 6px; }
+    .sev.high { color: var(--high); } .sev.med { color: var(--med); } .sev.low { color: var(--low); }
+    .checked { color: var(--comment); }
+    .clean { color: var(--muted); font-style: italic; margin: 6px 0 0; }
+    footer { color: var(--muted); font-size: 13px; margin-top: 32px; }
+    END
+$style .= join "",
+  map ".tag.$_ { color: var(--$_); } li.$_ { border-left-color: var(--$_) !important; }\n",
+  @category_order;
+
+my $script = <<~'END';
+    const controls = document.querySelector("#controls");
+    function apply() {
+        const shown = new Set([...controls.querySelectorAll("input[data-cat]")].filter(i => i.checked).map(i => i.dataset.cat));
+        const openOnly = document.querySelector("#open-only").checked, hideLow = document.querySelector("#hide-low").checked;
+        for (const li of document.querySelectorAll("li[data-cat]"))
+            li.hidden = !shown.has(li.dataset.cat) || (hideLow && li.dataset.sev === "low");
+        for (const el of document.querySelectorAll("[data-state]"))
+            el.hidden = openOnly && el.dataset.state !== "open";
+        for (const card of document.querySelectorAll("section.pr")) {
+            const note = card.querySelector(".all-hidden");
+            if (note) note.hidden = card.querySelectorAll("li[data-cat]:not([hidden])").length > 0;
+        }
+    }
+    controls.addEventListener("change", apply);
+    const table = document.querySelector("table.summary");
+    if (table) table.tHead.addEventListener("click", event => {
+        const th = event.target.closest("th"), column = th.cellIndex, numeric = th.dataset.numeric;
+        const direction = th.dataset.direction = th.dataset.direction === "asc" ? "desc" : "asc";
+        const key = row => row.cells[column].dataset.sort ?? row.cells[column].textContent;
+        const rows = [...table.tBodies[0].rows].sort((a, b) => numeric ? key(a) - key(b) : key(a).localeCompare(key(b)));
+        if (direction === "desc") rows.reverse();
+        table.tBodies[0].append(...rows);
+    });
     END
 
-sub page ( $title, $body, %args ) {
-    my $script = $args{script} ? "<script>$args{script}</script>" : "";
-    my $csp    = "default-src 'none'; style-src 'unsafe-inline'"
-      . ( $args{script} ? "; script-src 'sha256-" . sha256_base64( $args{script} ) . "='" : "" );
+sub page ( $title, $body ) {
+    my $csp = "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-"
+      . sha256_base64($script) . "='";
     return <<~"END";
     <!DOCTYPE html>
     <html lang="en">
     <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="$csp">
     <meta name="robots" content="noindex">
     <title>${\ h($title) }</title>
     <style>$style</style>
     </head>
     <body>
-    $body$script
+    <main>
+    $body
+    </main>
+    <script>$script</script>
     </body>
     </html>
     END
 }
 
-sub banner ($config) {
-    my $code = h( $config->{code_url} );
+sub intro ($config) {
+    my $code   = h( $config->{code_url} );
+    my $legend = join " ", map qq(<span class="tag $_">$categories{$_}</span>), @category_order;
     return <<~"END";
-    <p class="banner">These reports are written by an LLM (Claude Code) from each pull request's
-    first post, commit messages and diff, and nothing else. They may be wrong, and nothing in them
-    is a requirement of the Perl project: use them or ignore them as you see fit. No LLM posts
-    anything on GitHub; the link there comes from a plain script. Source: <a href="$code">$code</a></p>
+    <div class="intro banner">
+    <p>These reports are written by an LLM (Claude Code) from each pull request's description, commits,
+    discussion and diff, with read access to a checkout of blead. They may be wrong, and nothing in them is
+    a requirement of the Perl project: use them or ignore them as you see fit. Findings marked
+    <span class="checked">checked</span> were confirmed against the diff or blead by the LLM, not by a
+    person. No LLM posts anything on GitHub; the link there comes from a plain script.
+    Source: <a href="$code">$code</a></p>
+    <p>Categories: $legend. Severity <span class="sev high">high</span> <span class="sev med">med</span>
+    <span class="sev low">low</span> is the LLM's judgment of how much a finding matters.</p>
+    </div>
     END
 }
 
-sub report_page ( $config, $report ) {
-    my $number   = $report->{number};
-    my $sections = join "",   map revision_section($_), $report->{revisions}->@*;
-    my $older    = join ", ", map qq(<a href="#$_->{sha}">${\ substr $_->{sha}, 0, 10 }</a>),
-      $report->{revisions}->@*;
-    my $title = "#$number: " . ( $report->{title} // "" );
-    return page( "perl5 PR $title", <<~"END" );
-    <p><a href="../index.html">All reports</a></p>
-    <h1>${\ h($title) }</h1>
-    ${\ banner($config) }
-    <p class="meta">By ${\ h( $report->{author} ) }, state: ${\ h( $report->{state} ) },
-    <a href="${\ h( $report->{url} ) }">pull request on GitHub</a>.
-    Reviewed revisions, newest first: $older</p>
-    $sections
+sub controls () {
+    my $boxes = join "\n",
+      map qq(<label><input type="checkbox" data-cat="$_" checked> $categories{$_}</label>),
+      @category_order;
+    return <<~"END";
+    <div class="controls" id="controls">
+    <strong>Show:</strong>
+    $boxes
+    <label><input type="checkbox" id="open-only"> open pull requests only</label>
+    <label><input type="checkbox" id="hide-low"> hide low severity</label>
+    </div>
     END
 }
 
-sub revision_section ($revision) {
-    my $cost =
-      defined $revision->{cost_usd} ? sprintf( ", cost \$%.2f", $revision->{cost_usd} ) : "";
+sub author ($report) {
+    my $name = $report->{author_name} ? " ($report->{author_name})" : "";
+    return h( ( $report->{author} // "?" ) . $name );
+}
+
+sub size ($report) {
+    return "" if not defined $report->{additions};
+    my $files = $report->{changed_files} == 1 ? "file" : "files";
+    return "+$report->{additions} / &minus;$report->{deletions}, $report->{changed_files} $files";
+}
+
+sub card ( $report, $report_link ) {
+    my $latest = $report->{revisions}[0];
+    my $review = $latest->{review};
+    my $state  = h( $report->{state} );
+    my $cost   = defined $latest->{cost_usd} ? sprintf( ", \$%.2f", $latest->{cost_usd} )      : "";
+    my $blead = $latest->{blead_sha} ? ", blead at " . h( substr $latest->{blead_sha}, 0, 10 ) : "";
+    my $meta  = join " &middot; ", grep length, author($report), size($report);
+    my $verdict =
+      length( $review->{verdict} // "" )
+      ? qq(<p class="verdict">${\ inline_html( $review->{verdict} ) }</p>)
+      : "";
+    my $report_html =
+      $report_link ? qq(<a href="pr/$report->{number}.html">report page</a> &middot; ) : "";
     return <<~"END";
-    <section class="revision" id="$revision->{sha}">
-    <p class="meta">Revision $revision->{sha}, reviewed $revision->{reviewed_at}
-    with ${\ h( $revision->{model} ) }$cost</p>
-    ${\ markdown_html( $revision->{markdown} ) }
+    <section class="pr" id="pr$report->{number}" data-state="$state">
+    <h2>#$report->{number} ${\ h( $report->{title} ) }<span class="state $state">$state</span></h2>
+    <div class="meta">$meta</div>
+    <div class="links">${report_html}<a href="${\ h( $report->{url} ) }">pull request on GitHub &#8599;</a>
+    &middot; reviewed $latest->{reviewed_at} with ${\ h( $latest->{model} ) }$cost$blead</div>
+    <p class="what">${\ inline_html( $review->{summary} ) }</p>
+    ${\ findings_html( $latest ) }
+    $verdict
     </section>
     END
 }
 
-my $index_script = <<~'END';
-    const table = document.querySelector("table"), body = table.tBodies[0];
-    const open_only = document.querySelector("#open-only");
-    open_only.addEventListener("change", () => {
-        for (const row of body.rows) row.hidden = open_only.checked && row.dataset.state !== "open";
-    });
-    table.tHead.addEventListener("click", event => {
-        const column = event.target.cellIndex, numeric = event.target.dataset.numeric;
-        if (column === undefined) return;
-        const direction = event.target.dataset.direction = event.target.dataset.direction === "asc" ? "desc" : "asc";
-        const key = row => row.cells[column].dataset.sort ?? row.cells[column].textContent;
-        const rows = [...body.rows].sort((a, b) => numeric ? key(a) - key(b) : key(a).localeCompare(key(b)));
-        if (direction === "desc") rows.reverse();
-        body.append(...rows);
-    });
-    END
+sub findings_html ($revision) {
+    my @findings = $revision->{review}{findings}->@*;
+    return qq(<p class="clean">Not reviewed.</p>)    if $revision->{status} eq "too_large";
+    return qq(<p class="clean">No issues found.</p>) if not @findings;
+    my $items  = join "", map finding_html($_), @findings;
+    my $hidden = qq(<p class="clean all-hidden" hidden>All findings are hidden by the filters.</p>);
+    return qq(<ul class="findings">\n$items</ul>\n$hidden);
+}
 
-sub index_page ( $config, @reports ) {
-    my $rows = join "", map index_html_row( index_row($_) ), @reports;
-    return page( "perl5 pull request reviews", <<~"END", script => $index_script );
-    <h1>LLM reviews of perl5 pull requests</h1>
-    ${\ banner($config) }
-    <p>${\ scalar @reports } reports, updated ${\ now_iso() }.
-    <label><input type="checkbox" id="open-only"> open pull requests only</label>
-    Click a column heading to sort. Also as <a href="index.json">JSON</a>.</p>
-    <table>
-    <thead><tr><th data-numeric="1">PR</th><th>Title</th><th>Author</th><th>State</th>
-    <th data-numeric="1">Show stoppers</th><th data-numeric="1">Other findings</th>
-    <th data-numeric="1">Revisions</th><th>Latest review</th></tr></thead>
-    <tbody>
-    $rows</tbody>
-    </table>
+sub finding_html ($finding) {
+    my ( $category, $severity ) = $finding->@{qw( category severity )};
+    my $checked = $finding->{checked} ? qq(<span class="checked">checked</span>) : "";
+    return
+        qq(<li class="$category" data-cat="$category" data-sev="$severity">)
+      . qq(<span class="tag $category">$categories{$category}</span><span class="sev $severity">$severity</span>)
+      . $checked
+      . inline_html( $finding->{text} )
+      . "</li>\n";
+}
+
+sub report_page ( $config, $report ) {
+    my $title = "#$report->{number}: " . ( $report->{title} // "" );
+    return page( "perl5 PR $title", <<~"END" );
+    <p class="sub"><a href="../index.html">&larr; all reports</a></p>
+    <h1>LLM review of perl5 pull request #$report->{number}</h1>
+    ${\ intro($config) }
+    ${\ controls() }
+    ${\ card( $report, 0 ) }
     END
 }
 
-sub index_html_row ($row) {
-    my ( $state, $url, $title, $author ) = map h($_), $row->@{qw( state url title author )};
-    my $stop = $row->{show_stoppers} ? " stop" : "";
+sub index_page ( $config, @reports ) {
+    my $rows  = join "", map table_row($_), @reports;
+    my $cards = join "", map card( $_, 1 ), @reports;
+    my $heads = join "", map qq(<th data-numeric="1">$categories{$_}</th>), @category_order;
+    return page( "LLM reviews of perl5 pull requests", <<~"END" );
+    <h1>LLM reviews of perl5 pull requests</h1>
+    <p class="sub">${\ scalar @reports } pull requests reviewed, updated ${\ now_iso() }.
+    Also as <a href="index.json">JSON</a>. Click a column heading to sort.</p>
+    ${\ intro($config) }
+    ${\ controls() }
+    <table class="summary">
+    <thead><tr><th data-numeric="1">PR</th><th>Report</th><th>Author</th><th>State</th>$heads<th>GitHub</th></tr></thead>
+    <tbody>
+    $rows</tbody>
+    </table>
+    $cards
+    <footer>Generated by perl5scanner with Claude Code. Findings are review notes, not verified bugs.</footer>
+    END
+}
+
+sub table_row ($report) {
+    my $counts = $report->{revisions}[0]{counts};
+    my $state  = h( $report->{state} );
+    my $cells  = join "", map count_cell( $_, $counts->{$_} ), @category_order;
+    my $number = $report->{number};
     return
-        qq(<tr data-state="$state"><td class="num" data-sort="$row->{number}">)
-      . qq(<a href="$url">#$row->{number}</a></td><td><a href="$row->{report}">$title</a></td>)
-      . qq(<td>$author</td><td>$state</td><td class="num$stop">$row->{show_stoppers}</td>)
-      . qq(<td class="num">$row->{other}</td><td class="num">$row->{revisions}</td>)
-      . qq(<td>$row->{reviewed_at}</td></tr>\n);
+        qq(<tr data-state="$state"><td class="n" data-sort="$number">#$number</td>)
+      . qq(<td><a href="pr/$report->{number}.html">${\ h( $report->{title} ) }</a></td>)
+      . qq(<td>${\ author($report) }</td><td>$state</td>$cells)
+      . qq(<td><a href="${\ h( $report->{url} ) }">pull request &#8599;</a></td></tr>\n);
+}
+
+sub count_cell ( $category, $count ) {
+    my $class = !$count ? "n zero" : $category eq "stopper" ? "n stop" : "n";
+    return qq(<td class="$class">$count</td>);
 }
 
 1;

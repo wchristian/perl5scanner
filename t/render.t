@@ -16,33 +16,36 @@ subtest "Markdown rendering drops raw HTML and unsafe links" => sub {
     like markdown_html("`<b>`\n"),                              qr/&lt;b&gt;/;
 };
 
-my $review = <<~'END';
-    ## Summary
-    Adds a thing.
-    ## Show stoppers
-    - It breaks the build.
-    ## Code issues
-    - One.
-      - A sub-point that is not counted.
-    - Two.
-    ## Test issues
-    None.
-    ## Notes for the contributor
-    - Add yourself to AUTHORS.
-    END
+sub finding ( $category, $severity, $text ) {
+    +{ category => $category, severity => $severity, text => $text };
+}
 
-subtest "findings are counted per kind of section" => sub {
-    is count_findings($review), { show_stoppers => 1, other => 2 };
-    is count_findings("## Show stoppers\nNone.\n## Code issues\nNone.\n"),
-      { show_stoppers => 0, other => 0 };
+my $review = {
+    summary  => "Adds a thing.",
+    verdict  => "Needs work.",
+    findings => [
+        finding( stopper     => high => "It breaks the build." ),
+        finding( code        => med  => "One." ),
+        finding( code        => low  => "Two." ),
+        finding( contributor => low  => "Add yourself to AUTHORS." ),
+    ],
 };
 
-sub add_review ( $dir, $number, $sha, $reviewed_at, $markdown ) {
+subtest "findings are counted per category" => sub {
+    is count_findings($review),
+      { stopper => 1, code => 2, test => 0, doc => 0, comment => 0, contributor => 1 };
+};
+
+sub add_review ( $dir, $number, $sha, $reviewed_at, $data ) {
     my $review_dir = $dir->child( reviews => $number, $sha );
     $review_dir->mkpath;
-    $review_dir->child("review.md")->spew_utf8($markdown);
+    write_json( $review_dir->child("review.json"), $data );
     write_json( $review_dir->child("meta.json"),
         { status => "reviewed", reviewed_at => $reviewed_at, model => "opus", cost_usd => 0.5 } );
+    my $queue = $dir->child( queue => $number, $sha );
+    $queue->mkpath;
+    write_json( $queue->child("pr.json"),
+        { author_name => "Name $number", additions => 10, deletions => 2, changed_files => 1 } );
     return;
 }
 
@@ -69,30 +72,40 @@ subtest "pages and the index" => sub {
         }
     );
     add_review( $dir, 1, "aaa", "2026-12-01T00:00:00Z", $review );
-    add_review( $dir, 2, "bbb", "2026-12-02T00:00:00Z", "## Code issues\n- First pass.\n" );
-    add_review( $dir, 2, "ccc", "2026-12-03T00:00:00Z",
-        "## Code issues\nNone.\n<script>evil()</script>\n" );
+    add_review(
+        $dir, 2, "ccc",
+        "2026-12-03T00:00:00Z",
+        {
+            summary  => "Second <script>evil()</script>",
+            verdict  => "",
+            findings => [ finding( test => med => "Has [a link](javascript:alert(1))." ) ],
+        }
+    );
     my $config_file = $dir->child("config.json");
     write_json( $config_file, { state_dir => "$dir", out_dir => "$out" } );
     render_all( load_config($config_file) );
 
     my $index = read_json( $out->child("index.json") );
-    is [ map $_->{number}, $index->@* ], [ 2, 1 ], "newest review first";
-    is [ $index->[0]->@{qw( revisions head_sha other )} ], [ 2, "ccc", 0 ],
-      "latest revision counts";
-    is [ $index->[1]->@{qw( show_stoppers state )} ], [ 1, "merged" ];
+    is [ map $_->{number}, $index->@* ], [ 2, 1 ], "newest pull request first";
+    is [ $index->[0]->@{qw( head_sha author_name additions )} ], [ "ccc", "Name 2", 10 ];
+    is [ $index->[1]->@{qw( show_stoppers state )} ],            [ 1, "merged" ];
+    is $index->[1]{counts}{code},                                2;
 
     my $page = $out->child(qw( pr 2.html ))->slurp_utf8;
     unlike $page, qr/<script>evil/, "LLM output can't add scripts";
-    like $page, qr/content="default-src 'none'; style-src 'unsafe-inline'"/,
-      "report pages allow no script";
-    ok index( $page, 'id="ccc"' ) < index( $page, 'id="bbb"' ), "newest revision first";
+    unlike $page, qr/javascript:/,  "LLM output can't add script links";
+    like $page, qr/href="https:\/\/u\/2">pull request on GitHub/,
+      "the GitHub link says where it goes";
 
     my $index_html = $out->child("index.html")->slurp_utf8;
-    like $index_html, qr/Old &lt;b&gt;one&lt;\/b&gt;/, "titles are escaped";
-    my ($script) = $index_html =~ m{<script>(.*?)</script>}s;
-    like $index_html, qr/script-src 'sha256-\Q${\ sha256_base64($script) }\E='/,
-      "the index script is allowed by its hash";
+    like $index_html, qr/Old &lt;b&gt;one&lt;\/b&gt;/,            "titles are escaped";
+    like $index_html, qr/<a href="pr\/1\.html">report page<\/a>/, "the report link says what it is";
+    like $index_html, qr/x \(Name 1\)/,                           "author names are shown";
+    like $index_html, qr/<td class="n stop">1<\/td>/, "show stoppers stand out in the table";
+    my @scripts = $index_html =~ m{<script>(.*?)</script>}gs;
+    is scalar @scripts, 1, "the page has exactly one script";
+    like $index_html, qr/script-src 'sha256-\Q${\ sha256_base64( $scripts[0] ) }\E='/,
+      "that script is allowed by its hash";
 };
 
 done_testing;

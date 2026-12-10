@@ -9,11 +9,12 @@ use Path::Tiny 'path';
 use POSIX ();
 use Perl5Scanner::Files qw( read_json write_json now_iso today );
 
-our @EXPORT_OK = qw( pending_reviews reviews_started_today review_entry pr_markdown );
+our @EXPORT_OK =
+  qw( pending_reviews reviews_started_today review_entry pr_markdown parse_review %categories );
 
 =head1 NAME
 
-Perl5Scanner::Review - run Claude Code on queued pull request revisions
+Perl5Scanner::Review - run Claude Code on queued pull requests
 
 =head1 SYNOPSIS
 
@@ -21,31 +22,50 @@ Perl5Scanner::Review - run Claude Code on queued pull request revisions
     review_entry( $config, $_ ) for @pending;
 
 Each review happens in C<reviews/E<lt>numberE<gt>/E<lt>shaE<gt>/> under the state
-directory, which holds only C<pr.md> (title, author, commits and description) and
-C<pr.diff>. Claude Code runs there with the settings file from the configuration,
-which allows nothing but reading files in that directory, and its answer becomes
-C<review.md>. C<meta.json> records attempts, status, cost and permission denials,
-and C<claude.json> the raw output.
+directory, which holds only C<pr.md> (metadata, commits, description and
+discussion) and C<pr.diff>. Claude Code runs there with the settings file from
+the configuration, which allows nothing but reading files in that directory and
+in the blead checkout. Its answer must be the JSON object described in the
+prompt; L</parse_review> checks it, and it becomes C<review.json>. C<meta.json>
+records attempts, status, cost, permission denials and the blead commit, and
+C<claude.json> the raw output.
+
+=cut
+
+our %categories = (
+    stopper     => "show stopper",
+    code        => "code",
+    test        => "test",
+    doc         => "documentation",
+    comment     => "comment",
+    contributor => "for the contributor",
+);
+my %severities = map +( $_ => 1 ), qw( high med low );
+
+=head2 pending_reviews
+
+Returns the queue entries that still need a review, newest pull request first.
+In scalar context, returns how many there are.
 
 =cut
 
 sub pending_reviews ($config) {
     my $state_dir = path( $config->{state_dir} );
+    my $queue     = $state_dir->child("queue");
     my @pending;
-    my $queue = $state_dir->child("queue");
-    return if not $queue->exists;
-    for my $pr_dir ( grep -d, $queue->children ) {
+    for my $pr_dir ( grep -d, $queue->exists ? $queue->children : () ) {
         for my $sha_dir ( $pr_dir->children ) {
             next if not $sha_dir->child("pr.json")->exists;
             my $dir  = $state_dir->child( reviews => $pr_dir->basename, $sha_dir->basename );
             my $meta = read_json( $dir->child("meta.json"), {} );
             next
-              if $dir->child("review.md")->exists
+              if $dir->child("review.json")->exists
               or ( $meta->{attempts} // 0 ) >= $config->{review_attempts};
             push @pending, { queue_dir => $sha_dir, dir => $dir, number => $pr_dir->basename };
         }
     }
-    return sort { $b->{number} <=> $a->{number} } @pending;
+    @pending = sort { $b->{number} <=> $a->{number} } @pending;
+    return @pending;
 }
 
 sub reviews_started_today ($config) {
@@ -60,7 +80,7 @@ sub reviews_started_today ($config) {
 
     my $meta = review_entry( $config, $pending );
 
-Reviews one pending revision and returns its C<meta.json> data.
+Reviews one pending pull request and returns its C<meta.json> data.
 
 =cut
 
@@ -74,20 +94,20 @@ sub review_entry ( $config, $pending ) {
     $meta->{model}           = $config->{model};
 
     if ( $pull->{too_large} ) {
-        $dir->child("review.md")
-          ->spew_utf8( "The diff has $pull->{diff_bytes} bytes,"
-              . " more than the limit of $config->{max_diff_bytes}, so it was not reviewed.\n" );
+        write_json( $dir->child("review.json"), too_large_review( $config, $pull ) );
         $meta->@{qw( status reviewed_at )} = ( "too_large", now_iso() );
         write_json( $dir->child("meta.json"), $meta );
         return $meta;
     }
 
+    my $blead = read_json( path( $config->{state_dir} )->child("blead.json"), {} );
+    $meta->{blead_sha} = $blead->{sha};
     $dir->child("pr.md")->spew_utf8( pr_markdown($pull) );
     $queue_dir->child("pr.diff")->copy( $dir->child("pr.diff") );
     my $output = $dir->child("claude.json");
     my $exit   = run_in_dir(
         $dir, $output, "timeout", $config->{review_timeout}, "claude", "-p",
-        path( $config->{prompt} )->slurp_utf8,
+        prompt( $config, $blead ),
         "--model"         => $config->{model},
         "--output-format" => "json",
         "--settings"      => $config->{claude_settings},
@@ -97,6 +117,21 @@ sub review_entry ( $config, $pending ) {
     return $meta;
 }
 
+sub too_large_review ( $config, $pull ) {
+    return {
+        summary => "Not reviewed: the diff has $pull->{diff_bytes} bytes,"
+          . " more than the limit of $config->{max_diff_bytes}.",
+        verdict  => "",
+        findings => [],
+    };
+}
+
+sub prompt ( $config, $blead ) {
+    my %values =
+      ( checkout_dir => $config->{checkout_dir}, blead_sha => $blead->{sha} // "unknown" );
+    return path( $config->{prompt} )->slurp_utf8 =~ s/\{\{(\w+)\}\}/$values{$1} \/\/ ""/ger;
+}
+
 sub record_result ( $dir, $meta, $exit, $output ) {
     my $result = {};
     try { $result = decode_json( $output->slurp_raw ) }
@@ -104,13 +139,55 @@ sub record_result ( $dir, $meta, $exit, $output ) {
     $meta->{exit_code}          = $exit;
     $meta->{cost_usd}           = $result->{total_cost_usd};
     $meta->{permission_denials} = $result->{permission_denials} // [];
-    if ( $exit or $result->{is_error} or not length( $result->{result} // "" ) ) {
-        $meta->{status} = "failed";
-        return;
-    }
-    $dir->child("review.md")->spew_utf8( $result->{result} );
+    $meta->{status}             = "failed";
+    return if $exit or $result->{is_error} or not length( $result->{result} // "" );
+    my ( $review, $error ) = parse_review( $result->{result} );
+    if ($error) { $meta->{error} = $error; return }
+    write_json( $dir->child("review.json"), $review );
     $meta->@{qw( status reviewed_at )} = ( "reviewed", now_iso() );
+    delete $meta->{error};
     return;
+}
+
+=head2 parse_review
+
+    my ( $review, $error ) = parse_review($text);
+
+Takes the JSON object out of Claude's answer, even if it is wrapped in a code
+fence, and checks its shape: C<summary> and C<verdict> strings and a
+C<findings> list of objects with a known C<category> and C<severity>, a C<text>
+string and an optional boolean C<checked>. Returns the cleaned-up review, or
+undef and an error message.
+
+=cut
+
+sub parse_review ($text) {
+    my ($json) = $text =~ /(\{.*\})/s;
+    return ( undef, "no JSON object in the answer" ) if not $json;
+    my $data;
+    try { $data = decode_json($json) }
+    catch ($error) { return ( undef, "answer is not valid JSON: $error" ) }
+    return ( undef, "answer is not a JSON object" ) if ref $data ne "HASH";
+    for my $key (qw( summary verdict )) {
+        return ( undef, "$key is not a string" ) if ref( $data->{$key} // [] );
+    }
+    return ( undef, "findings is not a list" ) if ref $data->{findings} ne "ARRAY";
+    my @findings;
+    for my $finding ( $data->{findings}->@* ) {
+        return ( undef, "a finding is not an object" ) if ref $finding ne "HASH";
+        my ( $category, $severity, $text ) = $finding->@{qw( category severity text )};
+        return ( undef, "unknown category" )             if not $categories{ $category // "" };
+        return ( undef, "unknown severity" )             if not $severities{ $severity // "" };
+        return ( undef, "finding text is not a string" ) if ref( $text                 // [] );
+        push @findings,
+          {
+            category => $category,
+            severity => $severity,
+            text     => $text,
+            checked  => $finding->{checked} ? 1 : 0
+          };
+    }
+    return { summary => $data->{summary}, verdict => $data->{verdict}, findings => \@findings };
 }
 
 sub run_in_dir ( $dir, $output, @command ) {
@@ -130,27 +207,42 @@ sub run_in_dir ( $dir, $output, @command ) {
 
 =head2 pr_markdown
 
-Returns the pull request's metadata, commits and description as the Markdown
-file Claude reads.
+Returns the pull request's metadata, commits, description and discussion as
+the Markdown file Claude reads.
 
 =cut
 
 sub pr_markdown ($pull) {
-    my $commits = join "", map "### $_->{sha}\n\n$_->{message}\n\n", $pull->{commits}->@*;
+    my $commits    = join "", map "### Commit $_->{sha}\n\n$_->{message}\n\n", $pull->{commits}->@*;
+    my $discussion = join "", map discussion_entry($_), ( $pull->{discussion} // [] )->@*;
+    $discussion ||= "No comments or reviews yet.\n\n";
+    my $name = $pull->{author_name} ? " ($pull->{author_name})" : "";
     return <<~"END";
     # Pull request #$pull->{number}: $pull->{title}
 
-    - Author: $pull->{author} (GitHub author association: $pull->{author_association})
+    - Author: $pull->{author}$name (GitHub author association: $pull->{author_association})
     - URL: $pull->{url}
     - Base commit: $pull->{base_sha}
     - Head commit: $pull->{head_sha}
+    - Size: +${\ ( $pull->{additions} // "?" ) } / -${\ ( $pull->{deletions} // "?" ) }, ${\ ( $pull->{changed_files} // "?" ) } files
 
     ## Commits, oldest first
 
     $commits## Description by the author
 
     $pull->{body}
+
+    ## Discussion, oldest first
+
+    $discussion
     END
+}
+
+sub discussion_entry ($entry) {
+    my $where   = $entry->{path}  ? " on $entry->{path} line " . ( $entry->{line} // "?" ) : "";
+    my $state   = $entry->{state} ? " ($entry->{state})"                                   : "";
+    my $heading = "$entry->{kind}$state by $entry->{author}$where, $entry->{created_at}";
+    return "### $heading\n\n$entry->{body}\n\n";
 }
 
 1;

@@ -103,6 +103,39 @@ sub comments ( $self, $number ) {
     return $self->_all( $comments->list( issue_id => $number, params => { per_page => 100 } ) );
 }
 
+=head2 review_comments
+
+Returns the comments on lines of the pull request's diff.
+
+=cut
+
+sub review_comments ( $self, $number ) {
+    my $comments = $self->pithub->pull_requests->comments;
+    return $self->_all(
+        $comments->list( pull_request_id => $number, params => { per_page => 100 } ) );
+}
+
+=head2 reviews
+
+Returns the pull request's reviews, with their state and summary text.
+
+=cut
+
+sub reviews ( $self, $number ) {
+    my $path = sprintf "/repos/%s/pulls/%d/reviews", $self->repo, $number;
+    return $self->_all(
+        $self->pithub->request( method => "GET", path => $path, params => { per_page => 100 } ) );
+}
+
+=head2 user_name
+
+Returns the user's display name, or an empty string if they set none.
+
+=cut
+
+sub user_name ( $self, $login )    #
+{ $self->_one( $self->pithub->users->get( user => $login ) )->{name} // "" }
+
 =head2 create_comment
 
     my $comment = $github->create_comment( $number, $body );

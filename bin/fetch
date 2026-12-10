@@ -4,21 +4,31 @@ use experimental qw( signatures postderef );
 
 use FindBin;
 use lib "$FindBin::Bin/../lib";
+use Path::Tiny 'path';
 use Perl5Scanner qw( config_from_env github_client );
+use Perl5Scanner::Checkout 'update_checkout';
 use Perl5Scanner::Fetch 'fetch_pulls';
+use Perl5Scanner::Files qw( write_json now_iso );
+use Perl5Scanner::Review 'pending_reviews';
 
 =head1 NAME
 
-fetch - queue new perl5 pull request revisions for review
+fetch - queue perl5 pull requests for review and update the blead checkout
 
 =head1 SYNOPSIS
 
     bin/fetch
 
-Run as the user that holds the GitHub token. Prints one line per queued revision.
+Run as the user that holds the GitHub token. Prints one line per queued pull
+request. When reviews are pending, also brings the blead checkout up to date and
+records its commit in C<blead.json>.
 
 =cut
 
 my $config = config_from_env();
 print "queued #$_->{number} $_->{head_sha}" . ( $_->{too_large} ? " (diff too large)" : "" ) . "\n"
   for fetch_pulls( github => github_client($config), config => $config );
+exit if not pending_reviews($config);
+my $sha = update_checkout($config);
+write_json( path( $config->{state_dir} )->child("blead.json"),
+    { sha => $sha, updated_at => now_iso() } );

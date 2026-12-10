@@ -30,23 +30,71 @@ subtest "queues open non-draft pulls, newest first" => sub {
     is read_json( $dir->child("prs.json") )->{11}{state}, "open", "drafts still listed in prs.json";
 };
 
-subtest "skips revisions already queued and queues new pushes" => sub {
+subtest "queues each pull request once, even after new pushes" => sub {
     my $dir    = tempdir;
     my $config = config_in($dir);
     my $github = FakeGitHub->new( pulls => [ FakeGitHub::fake_pull( number => 5 ) ] );
     fetch_pulls( github => $github, config => $config );
     is [ fetch_pulls( github => $github, config => $config ) ], [], "nothing new on the second run";
     $github->pulls->[0]{head}{sha} = "newhead";
-    is queued_numbers( fetch_pulls( github => $github, config => $config ) ), [5],
-      "new head is queued";
+    is [ fetch_pulls( github => $github, config => $config ) ], [], "a new head is not queued";
 };
 
-subtest "caps new entries per run" => sub {
+subtest "saves size, author name and the whole discussion, oldest first" => sub {
     my $dir    = tempdir;
+    my $github = FakeGitHub->new(
+        pulls   => [ FakeGitHub::fake_pull( number => 6 ) ],
+        names   => { author6 => "Ann Author" },
+        comment => {
+            6 =>
+              [ { user => { login => "k" }, created_at => "2026-12-05", body => "Later remark" } ]
+        },
+        review_comment => {
+            6 => [
+                {
+                    user       => { login => "r" },
+                    created_at => "2026-12-03",
+                    body       => "This line",
+                    path       => "sv.c",
+                    line       => 12,
+                },
+            ]
+        },
+        review => {
+            6 => [
+                {
+                    user         => { login => "r" },
+                    submitted_at => "2026-12-04",
+                    body         => "",
+                    state        => "APPROVED"
+                },
+                {
+                    user         => { login => "s" },
+                    submitted_at => "2026-12-04",
+                    body         => "",
+                    state        => "COMMENTED"
+                },
+            ]
+        },
+    );
+    fetch_pulls( github => $github, config => config_in($dir) );
+    my $entry = read_json( $dir->child(qw( queue 6 head6 pr.json )) );
+    is [ $entry->@{qw( author_name additions deletions changed_files )} ],
+      [ "Ann Author", 3, 1, 1 ];
+    is [ map "$_->{kind}/$_->{author}", $entry->{discussion}->@* ],
+      [ "comment on a diff line/r", "review/r", "comment/k" ],
+      "empty COMMENTED reviews are left out";
+    is $entry->{discussion}[0]{path},                          "sv.c";
+    is read_json( $dir->child("prs.json") )->{6}{author_name}, "Ann Author";
+};
+
+subtest "caps waiting entries per run" => sub {
+    my $dir    = tempdir;
+    my $config = config_in( $dir, max_new_per_run => 2 );
     my $github = FakeGitHub->new( pulls => [ map FakeGitHub::fake_pull( number => $_ ), 1 .. 4 ] );
-    is queued_numbers(
-        fetch_pulls( github => $github, config => config_in( $dir, max_new_per_run => 2 ) ) ),
-      [ 4, 3 ];
+    is queued_numbers( fetch_pulls( github => $github, config => $config ) ), [ 4, 3 ];
+    is [ fetch_pulls( github => $github, config => $config ) ], [],
+      "nothing while two are still waiting for review";
 };
 
 subtest "marks large diffs and doesn't save them" => sub {

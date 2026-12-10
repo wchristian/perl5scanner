@@ -12,19 +12,28 @@ FakeGitHub - stands in for Perl5Scanner::GitHub in tests
 
     my $github = FakeGitHub->new( pulls => [ fake_pull( number => 12 ) ] );
 
-Keeps pull requests and comments in memory and records created comments in
-C<created>.
+Keeps pull requests, their discussion and user names in memory and records
+created comments in C<created>. C<comment>, C<review_comment> and C<review>
+map pull request numbers to lists of API-shaped hashrefs.
 
 =cut
 
-lazy pulls   => sub { [] };
-lazy closed  => sub { {} };
-lazy diffs   => sub { {} };
-lazy comment => sub { {} };
-lazy created => sub { [] };
+lazy pulls          => sub { [] };
+lazy closed         => sub { {} };
+lazy diffs          => sub { {} };
+lazy comment        => sub { {} };
+lazy review_comment => sub { {} };
+lazy review         => sub { {} };
+lazy names          => sub { {} };
+lazy created        => sub { [] };
 
-sub open_pulls ($self)            { grep +( $_->{state} eq "open" ), $self->pulls->@* }
-sub pull       ( $self, $number ) { $self->closed->{$number} // die "no pull $number\n" }
+sub open_pulls ($self) { grep +( $_->{state} eq "open" ), $self->pulls->@* }
+
+sub pull ( $self, $number ) {
+    my ($open) = grep +( $_->{number} == $number ), $self->pulls->@*;
+    my $pull   = $self->closed->{$number} // $open // die "no pull $number\n";
+    return { additions => 3, deletions => 1, changed_files => 1, $pull->%* };
+}
 
 sub pull_diff ( $self, $number )    #
 { $self->diffs->{$number} // "diff --git a/x b/x\n+change $number\n" }
@@ -32,7 +41,10 @@ sub pull_diff ( $self, $number )    #
 sub pull_commits ( $self, $number )    #
 { +{ sha => "c$number", commit => { message => "Fix $number" } } }
 
-sub comments ( $self, $number ) { ( $self->comment->{$number} // [] )->@* }
+sub comments        ( $self, $number ) { ( $self->comment->{$number}        // [] )->@* }
+sub review_comments ( $self, $number ) { ( $self->review_comment->{$number} // [] )->@* }
+sub reviews         ( $self, $number ) { ( $self->review->{$number}         // [] )->@* }
+sub user_name       ( $self, $login )  { $self->names->{$login} // "" }
 
 sub create_comment ( $self, $number, $body ) {
     push $self->created->@*, { number => $number, body => $body };
