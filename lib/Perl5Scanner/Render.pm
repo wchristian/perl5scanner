@@ -7,6 +7,7 @@ use CommonMark;
 use Digest::SHA 'sha256_base64';
 use HTML::Entities 'encode_entities';
 use Path::Tiny 'path';
+use Perl5Scanner::Expiry qw( expiry_items expiry_warnings );
 use Perl5Scanner::Files qw( read_json write_json now_iso );
 use Perl5Scanner::Review '%categories';
 
@@ -21,8 +22,9 @@ Perl5Scanner::Render - turn reviews into the public report pages and the index
     my @reports = render_all($config);
 
 Writes C<pr/E<lt>numberE<gt>.html> for every reviewed pull request, plus
-C<index.html>, with a summary table and every report, and C<index.json>, into
-the output directory. Review text is LLM output, so it is rendered by
+C<index.html>, with a summary table and every report, C<index.json>, and
+C<status.json>, with the expiry dates from L<Perl5Scanner::Expiry>, into the
+output directory. Every page shows that module's warnings at the top. Review text is LLM output, so it is rendered by
 CommonMark, which drops raw HTML and unsafe links, and every page carries a
 Content-Security-Policy that allows no script but the page's own filter and
 sort script, allowed by its hash.
@@ -111,6 +113,8 @@ sub render_all ($config) {
     $out->child( pr => "$_->{number}.html" )->spew_utf8( report_page( $config, $_ ) ) for @reports;
     $out->child("index.html")->spew_utf8( index_page( $config, @reports ) );
     write_json( $out->child("index.json"), [ map index_row($_), @reports ] );
+    write_json( $out->child("status.json"),
+        { updated_at => now_iso(), expiries => [ expiry_items($config) ] } );
     return @reports;
 }
 
@@ -154,6 +158,8 @@ my $style = <<~'END';
     .intro { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 20px; margin-bottom: 20px; }
     .intro p { margin: 6px 0; }
     .banner { background: var(--banner); border-color: var(--banner-line); }
+    .expiry { background: var(--card); border: 2px solid var(--stopper); border-radius: 10px; padding: 10px 20px; margin-bottom: 20px; }
+    .expiry p { margin: 4px 0; }
     .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 16px; }
     .controls label { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); cursor: pointer; user-select: none; font-size: 13px; }
     .controls input { margin: 0; }
@@ -234,10 +240,19 @@ sub page ( $title, $body ) {
     END
 }
 
+sub expiry_html ($config) {
+    my @warnings = expiry_warnings($config);
+    return "" if not @warnings;
+    return
+        qq(<div class="expiry">\n)
+      . join( "", map "<p>${\ h( $_->{message} ) }</p>\n", @warnings )
+      . "</div>\n";
+}
+
 sub intro ($config) {
     my $code   = h( $config->{code_url} );
     my $legend = join " ", map qq(<span class="tag $_">$categories{$_}</span>), @category_order;
-    return <<~"END";
+    return expiry_html($config) . <<~"END";
     <div class="intro banner">
     <p>These reports are written by an LLM (Claude Code) from each pull request's description, commits,
     discussion and diff, with read access to a checkout of blead. They may be wrong, and nothing in them is

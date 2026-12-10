@@ -28,6 +28,12 @@ cp /etc/resolv.conf "$root/etc/resolv.conf"
 chroot "$root" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 \
     certbot renew --quiet --cert-name "$name"
 
+# For the expiry warning on the report pages; see Perl5Scanner::Expiry.
+not_after=$(openssl x509 -enddate -noout -in "$live/cert.pem" | cut -d= -f2)
+printf '{ "expires_on": "%s", "checked_at": "%s" }\n' \
+    "$(date -u -d "$not_after" +%F)" "$(date -u +%FT%TZ)" \
+    > "$root/var/lib/perl5scanner/certificate.json"
+
 new=$(mktemp "$certs/.pem.XXXXXX")
 cat "$live/privkey.pem" "$live/cert.pem" > "$new"
 if cmp -s "$new" "$certs/$name.pem"; then

@@ -5,6 +5,7 @@ use experimental qw( signatures postderef );
 use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../lib";
 use Digest::SHA 'sha256_base64';
+use POSIX ();
 use Path::Tiny 'tempdir';
 use Perl5Scanner::Files qw( load_config read_json write_json );
 use Perl5Scanner::Render qw( markdown_html count_findings render_all );
@@ -106,6 +107,33 @@ subtest "pages and the index" => sub {
     is scalar @scripts, 1, "the page has exactly one script";
     like $index_html, qr/script-src 'sha256-\Q${\ sha256_base64( $scripts[0] ) }\E='/,
       "that script is allowed by its hash";
+};
+
+subtest "expiry warnings show on every page and in status.json" => sub {
+    my $dir = tempdir;
+    my $out = tempdir;
+    add_review( $dir, 3, "ddd", "2026-12-01T00:00:00Z", $review );
+    my $soon        = POSIX::strftime( "%Y-%m-%d", gmtime( time + 5 * 86400 ) );
+    my $config_file = $dir->child("config.json");
+    write_json( $config_file,
+        { state_dir => "$dir", out_dir => "$out", claude_token_expires => $soon } );
+    render_all( load_config($config_file) );
+    like $out->child("index.html")->slurp_utf8,
+      qr/<div class="expiry">\n<p>The Claude Code token expires in 5 days/;
+    like $out->child(qw( pr 3.html ))->slurp_utf8, qr/<div class="expiry">/;
+    like read_json( $out->child("status.json") )->{expiries},
+      [ { name => "Claude Code token", expires_on => $soon, warn => 1 } ];
+};
+
+subtest "pages have no expiry box when nothing expires soon" => sub {
+    my $dir = tempdir;
+    my $out = tempdir;
+    add_review( $dir, 3, "ddd", "2026-12-01T00:00:00Z", $review );
+    my $config_file = $dir->child("config.json");
+    write_json( $config_file,
+        { state_dir => "$dir", out_dir => "$out", claude_token_expires => "2099-01-01" } );
+    render_all( load_config($config_file) );
+    unlike $out->child("index.html")->slurp_utf8, qr/class="expiry"/;
 };
 
 done_testing;

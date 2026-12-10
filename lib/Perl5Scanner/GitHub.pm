@@ -141,6 +141,23 @@ sub reviews ( $self, $number ) {
         $self->pithub->request( method => "GET", path => $path, params => { per_page => 100 } ) );
 }
 
+=head2 token_expires_on
+
+Returns the date the token expires, as C<YYYY-MM-DD>, from the header GitHub
+sends with every response to a request with a token. Returns undef without a
+token, or for a token that never expires. Asks C</rate_limit>, which doesn't
+count against the rate limit.
+
+=cut
+
+sub token_expires_on ($self) {
+    return if not $self->token;
+    my $result = $self->pithub->request( method => "GET", path => "/rate_limit" );
+    $self->_check($result);
+    my $expiry = $result->response->header("GitHub-Authentication-Token-Expiration") // "";
+    return $expiry =~ /\A(\d{4}-\d\d-\d\d)/ ? $1 : undef;
+}
+
 =head2 user_name
 
 Returns the user's display name, or an empty string if they set none.

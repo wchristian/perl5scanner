@@ -17,5 +17,8 @@
   "code_url": "https://github.com/wchristian/perl5scanner",
   "checkout_dir": "/var/lib/perl5scanner/perl5",
   "checkout_url": "https://github.com/Perl/perl5.git",
-  "checkout_branch": "blead"
+  "checkout_branch": "blead",
+  "claude_token_expires": "2027-12-10",
+  "token_warning_days": 30,
+  "certificate_warning_days": 21
 }

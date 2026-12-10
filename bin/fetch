@@ -20,15 +20,19 @@ fetch - queue perl5 pull requests for review and update the blead checkout
     bin/fetch
 
 Run as the user that holds the GitHub token. Prints one line per queued pull
-request. When reviews are pending, also brings the blead checkout up to date and
-records its commit in C<blead.json>.
+request. Records the GitHub token's expiry date in C<github_token.json>, for the
+warnings on the pages. When reviews are pending, also brings the blead checkout
+up to date and records its commit in C<blead.json>.
 
 =cut
 
-my $config = config_from_env();
+my $config    = config_from_env();
+my $state_dir = path( $config->{state_dir} );
+my $github    = github_client($config);
 print "queued #$_->{number} $_->{head_sha}" . ( $_->{too_large} ? " (diff too large)" : "" ) . "\n"
-  for fetch_pulls( github => github_client($config), config => $config );
+  for fetch_pulls( github => $github, config => $config );
+write_json( $state_dir->child("github_token.json"),
+    { expires_on => $github->token_expires_on, checked_at => now_iso() } );
 exit if not pending_reviews($config);
 my $sha = update_checkout($config);
-write_json( path( $config->{state_dir} )->child("blead.json"),
-    { sha => $sha, updated_at => now_iso() } );
+write_json( $state_dir->child("blead.json"), { sha => $sha, updated_at => now_iso() } );
