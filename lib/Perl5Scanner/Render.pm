@@ -478,9 +478,9 @@ sub finding_html ($finding) {
 
 sub report_page ( $config, $report ) {
     my $title = "#$report->{number}: " . ( $report->{title} // "" );
-    return page( "perl5 PR $title", <<~"END" );
+    return page( "Perl5 PR $title", <<~"END" );
     <p class="sub"><a href="../index.html">&larr; all reports</a></p>
-    <h1>LLM review of perl5 pull request #$report->{number}</h1>
+    <h1>LLM Review of Perl5 Pull Request #$report->{number}</h1>
     ${\ intro( $config, "../", $report->{revisions}[0] ) }
     ${\ controls(0) }
     ${\ card( $report, 0 ) }
@@ -491,8 +491,8 @@ sub index_page ( $config, @reports ) {
     my $rows  = join "", map table_row($_), @reports;
     my $cards = join "", map card( $_, 1 ), @reports;
     my $heads = join "", map column_head($_), @category_order;
-    return page( "LLM reviews of perl5 pull requests", <<~"END" );
-    <h1>LLM reviews of perl5 pull requests</h1>
+    return page( "LLM Reviews of Perl5 Pull Requests", <<~"END" );
+    <h1>LLM Reviews of Perl5 Pull Requests</h1>
     <p class="sub">${\ scalar @reports } pull requests reviewed, updated ${\ display_time( now_iso() ) }.
     Also as <a href="index.json">JSON</a>. Click a column heading to sort.</p>
     <section class="pipeline" id="pipeline">
@@ -518,9 +518,9 @@ sub prompt_page ($config) {
     my $settings = h( path( $config->{claude_settings} )->slurp_utf8 );
     my $code     = h( $config->{code_url} );
     my $model    = h( $config->{model} );
-    return page( "The prompt behind the perl5 PR reviews", <<~"END" );
+    return page( "The Prompt Behind the Perl5 PR Reviews", <<~"END" );
     <p class="sub"><a href="index.html">&larr; all reports</a></p>
-    <h1>The prompt behind the reviews</h1>
+    <h1>The Prompt Behind the Reviews</h1>
     <p>Every review is written from this prompt. <a href="$code/commits/main/prompt.md">Its history</a> is on
     GitHub.</p>
     <div class="prompt-layout">
