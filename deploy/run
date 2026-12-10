@@ -3,6 +3,8 @@
 # root on the host, from cron. Keep this file and /opt/perl5scanner in the chroot
 # owned by root: root on the host executes them.
 set -euo pipefail
+# cron's PATH lacks the sbin directories, where chroot lives
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 root=${P5REVIEW_ROOT:-/srv/p5review/root}
 out=${P5REVIEW_OUT:-/var/www/p5review}
