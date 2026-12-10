@@ -234,6 +234,7 @@ my $style = <<~'END';
     .sev, .checked { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; margin-right: 6px; }
     .sev.high { color: var(--high); } .sev.med { color: var(--med); } .sev.low { color: var(--low); }
     .checked { color: var(--comment); }
+    .intro .sev, .intro .checked { margin-right: 0; }
     .clean { color: var(--muted); font-style: italic; margin: 6px 0 0; }
     footer { color: var(--muted); font-size: 13px; margin-top: 32px; }
     @media (max-width: 760px) {
