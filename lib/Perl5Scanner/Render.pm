@@ -181,6 +181,7 @@ my $style = <<~'END';
     .intro { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 20px; margin-bottom: 20px; }
     .intro p { margin: 6px 0; }
     main p, .what, .verdict, ul.findings > li, .prompt-text { max-width: 75ch; }
+    main p, ul.findings > li, .prompt-text li { text-align: justify; hyphens: auto; }
     .intro.banner { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22em), 1fr)); gap: 0 32px; }
     .banner { background: var(--banner); border-color: var(--banner-line); }
     .source { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--test); border-radius: 10px; padding: 12px 20px; margin-bottom: 20px; }
