@@ -103,6 +103,8 @@ sub review_entry ( $config, $pending ) {
     my $blead = read_json( path( $config->{state_dir} )->child("blead.json"), {} );
     $meta->{blead_sha}           = $blead->{sha};
     $meta->{claude_code_version} = claude_code_version();
+    $meta->{status}              = "running";
+    write_json( $dir->child("meta.json"), $meta );
     $dir->child("pr.md")->spew_utf8( pr_markdown($pull) );
     $queue_dir->child("pr.diff")->copy( $dir->child("pr.diff") );
     my $output = $dir->child("claude.json");

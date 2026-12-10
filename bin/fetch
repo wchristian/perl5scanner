@@ -4,6 +4,7 @@ use experimental qw( signatures postderef );
 
 use FindBin;
 use lib "$FindBin::Bin/../lib";
+use Feature::Compat::Try;
 use Path::Tiny 'path';
 use Perl5Scanner qw( config_from_env github_client );
 use Perl5Scanner::Checkout 'update_checkout';
@@ -20,17 +21,28 @@ fetch - queue perl5 pull requests for review and update the blead checkout
     bin/fetch
 
 Run as the user that holds the GitHub token. Prints one line per queued pull
-request. Records the GitHub token's expiry date in C<github_token.json>, for the
+request. Records when GitHub was checked and whether that worked in
+C<fetch.json>, for the status panel on the index. Records the GitHub token's expiry date in C<github_token.json>, for the
 warnings on the pages. When reviews are pending, also brings the blead checkout
 up to date and records its commit in C<blead.json>.
 
 =cut
 
-my $config    = config_from_env();
-my $state_dir = path( $config->{state_dir} );
-my $github    = github_client($config);
+my $config     = config_from_env();
+my $state_dir  = path( $config->{state_dir} );
+my $github     = github_client($config);
+my $checked_at = now_iso();
+my @queued;
+try { @queued = fetch_pulls( github => $github, config => $config ) }
+catch ($error) {
+    write_json( $state_dir->child("fetch.json"),
+        { at => $checked_at, ok => 0, error => $error =~ s/\s+\z//r } );
+    die $error;
+}
+write_json( $state_dir->child("fetch.json"),
+    { at => $checked_at, ok => 1, queued => scalar @queued } );
 print "queued #$_->{number} $_->{head_sha}" . ( $_->{too_large} ? " (diff too large)" : "" ) . "\n"
-  for fetch_pulls( github => $github, config => $config );
+  for @queued;
 write_json( $state_dir->child("github_token.json"),
     { expires_on => $github->token_expires_on, checked_at => now_iso() } );
 exit if not pending_reviews($config);

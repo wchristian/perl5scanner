@@ -24,10 +24,13 @@ Perl5Scanner::Render - turn reviews into the public report pages and the index
 Writes C<pr/E<lt>numberE<gt>.html> for every reviewed pull request, plus
 C<index.html>, with a summary table and every report, C<index.json>, and
 C<status.json>, with the expiry dates from L<Perl5Scanner::Expiry>, into the
-output directory. Every page shows that module's warnings at the top. Review text is LLM output, so it is rendered by
-CommonMark, which drops raw HTML and unsafe links, and every page carries a
-Content-Security-Policy that allows no script but the page's own filter and
-sort script, allowed by its hash.
+output directory. Every page shows that module's warnings at the top. Review
+text is LLM output, so it is rendered by CommonMark, which drops raw HTML and
+unsafe links, and every page carries a Content-Security-Policy that allows no
+script but the page's own one, by its hash. That script filters and sorts, and
+on the index fills the pipeline panel from C<pipeline.json>, which
+L<Perl5Scanner::Pipeline> writes; the policy lets it load files from the same
+site only.
 
 =cut
 
@@ -178,6 +181,11 @@ my $style = <<~'END';
     .intro p { margin: 6px 0; }
     .banner { background: var(--banner); border-color: var(--banner-line); }
     .source { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--test); border-radius: 10px; padding: 12px 20px; margin-bottom: 20px; }
+    .pipeline { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 20px; margin-bottom: 20px; font-size: 14px; }
+    .pipeline h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 4px; }
+    .pipeline ul { list-style: none; padding: 0; margin: 0; }
+    .pipeline li { margin: 2px 0; font-variant-numeric: tabular-nums; }
+    .pipeline li.warn { color: var(--stopper); }
     .source-text { flex: 1 1 420px; }
     .source-links { flex: none; }
     .source .mark { flex: none; width: 44px; height: 44px; fill: var(--fg); }
@@ -249,10 +257,66 @@ my $script = <<~'END';
         if (direction === "desc") rows.reverse();
         table.tBodies[0].append(...rows);
     });
+    const pipeline = document.querySelector("#pipeline");
+    if (pipeline) {
+        let status;
+        const clock = date => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const span = ms => {
+            const seconds = Math.max(0, Math.round(ms / 1000)), minutes = Math.floor(seconds / 60);
+            if (minutes >= 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+            return minutes >= 5 ? `${minutes} min` : `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+        };
+        const ago = iso => `${clock(new Date(iso))} (${span(Date.now() - new Date(iso))} ago)`;
+        const until = date => `${clock(date)} (in ${span(date - Date.now())})`;
+        const nextTick = after => {
+            const step = status.schedule_minutes * 60000;
+            return new Date(Math.floor(after / step + 1) * step);
+        };
+        const item = (label, text, warn) => {
+            const li = document.createElement("li"), strong = document.createElement("strong");
+            strong.textContent = label;
+            li.append(strong, " " + text);
+            if (warn) li.className = "warn";
+            return li;
+        };
+        const show = () => {
+            if (!status) return;
+            const run = status.run, check = status.github_check, typical = status.typical_review_seconds * 1000;
+            const items = [];
+            if (!check) items.push(item("GitHub:", "not checked yet."));
+            else if (check.ok) items.push(item("GitHub:", `checked at ${ago(check.at)}, ${check.queued} new revision(s) queued.`));
+            else items.push(item("GitHub:", `check at ${ago(check.at)} failed: ${check.error}`, true));
+            if (run.state === "running") {
+                items.push(item("Run:", `going since ${ago(run.run_started_at)}, now at the ${run.phase} step.`));
+                items.push(item("Next check:", `at the first ${status.schedule_minutes}-minute mark after this run ends.`));
+            } else {
+                if (run.finished_at)
+                    items.push(item("Last run:", `${run.result === "ok" ? "finished" : "FAILED"} at ${ago(run.finished_at)}.`, run.result !== "ok"));
+                items.push(item("Next check:", until(nextTick(Date.now()))));
+            }
+            for (const review of status.reviews_running) {
+                const eta = review.eta ? new Date(review.eta) : null, late = eta && eta < Date.now();
+                items.push(item(`Reviewing #${review.number}:`, `${review.title ?? ""}, started at ${ago(review.started_at)}, `
+                    + (!eta ? "no estimate yet." : late ? `taking longer than the usual ${span(typical)}.` : `done around ${until(eta)}.`)));
+            }
+            const left = Math.min(status.waiting, status.reviews_left_today);
+            if (status.waiting)
+                items.push(item("Queue:", `${status.waiting} revision(s) waiting, ${left} of them still within today's review limit`
+                    + (status.typical_review_seconds && run.state === "running" && left
+                        ? `, this run done around ${until(new Date(Date.now() + left * typical))}.` : ".")));
+            pipeline.querySelector("ul").replaceChildren(...items);
+        };
+        const load = () => fetch("pipeline.json", { cache: "no-store" })
+            .then(response => response.json()).then(data => { status = data; show(); }).catch(() => {});
+        load();
+        setInterval(load, 20000);
+        setInterval(show, 1000);
+    }
     END
 
 sub page ( $title, $body ) {
-    my $csp = "default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-"
+    my $csp =
+      "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'sha256-"
       . sha256_base64($script) . "='";
     return <<~"END";
     <!DOCTYPE html>
@@ -406,6 +470,10 @@ sub index_page ( $config, @reports ) {
     <h1>LLM reviews of perl5 pull requests</h1>
     <p class="sub">${\ scalar @reports } pull requests reviewed, updated ${\ display_time( now_iso() ) }.
     Also as <a href="index.json">JSON</a>. Click a column heading to sort.</p>
+    <section class="pipeline" id="pipeline">
+    <h2>Pipeline</h2>
+    <ul><li>Loading the status from <a href="pipeline.json">pipeline.json</a>&hellip;</li></ul>
+    </section>
     ${\ intro( $config, map $_->{revisions}[0], @reports ) }
     ${\ controls(1) }
     <table class="summary">

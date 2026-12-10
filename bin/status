@@ -1,0 +1,24 @@
+#!/usr/bin/perl
+use strictures 2;
+use experimental qw( signatures postderef );
+
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use Perl5Scanner 'config_from_env';
+use Perl5Scanner::Pipeline 'write_pipeline_status';
+
+=head1 NAME
+
+status - publish what the pipeline is doing as pipeline.json, for the index's status panel
+
+=head1 SYNOPSIS
+
+    bin/status
+
+Run as the user that owns the output directory. C<deploy/run> calls it every
+few seconds while a run is going, and once at its end. Prints nothing unless
+something fails.
+
+=cut
+
+write_pipeline_status( config_from_env() );

@@ -33,7 +33,34 @@ step() {  # uid, command...
         PATH="$home/.local/bin:/usr/bin:/bin" LC_ALL=C.UTF-8 DISABLE_AUTOUPDATER=1 "$@"
 }
 
+# The phase file is the status panel's view of this run; bin/status turns it,
+# with the review and fetch records, into pipeline.json for the index.
+phase_file="$root/var/lib/perl5scanner/pipeline-phase.json"
+run_started=$(date -u +%FT%TZ)
+write_phase() {  # JSON members after run_started_at
+    printf '{"run_started_at":"%s",%s}\n' "$run_started" "$1" >"$phase_file.tmp"
+    mv "$phase_file.tmp" "$phase_file"
+}
+phase() { write_phase "$(printf '"state":"running","phase":"%s","phase_started_at":"%s"' "$1" "$(date -u +%FT%TZ)")"; }
+publish_status() { step "$post_uid" /opt/perl5scanner/bin/status || true; }
+finish() {
+    local exit_code=$? result=ok
+    [ "$exit_code" = 0 ] || result=failed
+    kill "$status_loop" 2>/dev/null || true
+    write_phase "$(printf '"state":"idle","result":"%s","finished_at":"%s"' "$result" "$(date -u +%FT%TZ)")"
+    publish_status
+}
+phase fetch
+( while sleep 20; do publish_status; done ) &
+status_loop=$!
+trap finish EXIT
+publish_status
+
 step "$post_uid" /opt/perl5scanner/bin/fetch
+phase review
+publish_status
 step "$review_uid" /opt/perl5scanner/bin/review 3<"$claude_token"
+phase render
 step "$post_uid" /opt/perl5scanner/bin/render
+phase post
 step "$post_uid" /opt/perl5scanner/bin/post

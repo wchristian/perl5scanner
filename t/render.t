@@ -110,7 +110,10 @@ subtest "pages and the index" => sub {
     like $page, qr/reviewed \d{4}-\d\d-\d\d \d\d:\d\d UTC with/, "review times are shown readably";
 
     my $index_html = $out->child("index.html")->slurp_utf8;
-    like $index_html, qr/id="open-only"/,              "the index has the open-only filter";
+    like $index_html, qr/id="open-only"/, "the index has the open-only filter";
+    like $index_html, qr/<section class="pipeline" id="pipeline">/,
+      "the index has the pipeline panel";
+    like $index_html, qr/connect-src 'self'/,          "the panel may load pipeline.json";
     like $index_html, qr/Old &lt;b&gt;one&lt;\/b&gt;/, "titles are escaped";
     like $index_html, qr/<a href="pr\/1\.html">report page<\/a>/, "the report link says what it is";
     like $index_html, qr{<div class="source">\s*<svg class="mark".*/perl5scanner/issues">Report}s,
