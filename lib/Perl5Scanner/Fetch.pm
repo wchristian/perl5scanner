@@ -24,8 +24,8 @@ reviewed once: later pushes and comments don't queue it again.
 A queue entry is C<queue/E<lt>numberE<gt>/E<lt>head shaE<gt>/pr.json> and
 C<pr.diff> under the state directory. C<pr.json> holds the pull request's
 metadata, diff size, commits and its whole discussion: conversation comments,
-comments on diff lines and reviews. Diffs larger than C<max_diff_bytes> are not
-saved, and C<pr.json> marks them as too large.
+comments on diff lines and reviews. Diffs larger than C<max_diff_bytes>, or too
+large for GitHub to send, are not saved, and C<pr.json> marks them as too large.
 
 Also keeps C<prs.json> up to date: title, author and state of every pull request
 that is open or has been queued, so that the index can show which ones were
@@ -87,7 +87,7 @@ sub queue_pull ( $github, $config, $users, $pull, $dir ) {
     my $details = $github->pull($number);
     my $diff    = $github->pull_diff($number);
     $users->{ $pull->{user}{login} } //= $github->user_name( $pull->{user}{login} );
-    my $too_large = length $diff > $config->{max_diff_bytes};
+    my $too_large = ( not defined $diff or length $diff > $config->{max_diff_bytes} );
     my %entry     = (
         pull_summary( $pull, $users )->%*,
         body          => $pull->{body} // "",
@@ -98,8 +98,8 @@ sub queue_pull ( $github, $config, $users, $pull, $dir ) {
         additions     => $details->{additions},
         deletions     => $details->{deletions},
         changed_files => $details->{changed_files},
-        diff_bytes    => length $diff,
-        too_large     => $too_large ? 1 : 0,
+        diff_bytes    => defined $diff ? length $diff : undef,
+        too_large     => $too_large    ? 1            : 0,
         commits       => [ map commit_summary($_), $github->pull_commits($number) ],
         discussion    => [ discussion( $github, $number ) ],
     );

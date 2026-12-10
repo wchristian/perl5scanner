@@ -35,8 +35,10 @@ sub pull ( $self, $number ) {
     return { additions => 3, deletions => 1, changed_files => 1, $pull->%* };
 }
 
-sub pull_diff ( $self, $number )    #
-{ $self->diffs->{$number} // "diff --git a/x b/x\n+change $number\n" }
+sub pull_diff ( $self, $number ) {
+    return $self->diffs->{$number} if exists $self->diffs->{$number};
+    return "diff --git a/x b/x\n+change $number\n";
+}
 
 sub pull_commits ( $self, $number )    #
 { +{ sha => "c$number", commit => { message => "Fix $number" } } }

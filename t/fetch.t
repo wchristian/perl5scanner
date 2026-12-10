@@ -109,6 +109,17 @@ subtest "marks large diffs and doesn't save them" => sub {
     ok !$dir->child(qw( queue 7 head7 pr.diff ))->exists;
 };
 
+subtest "marks diffs GitHub refuses to send as too large" => sub {
+    my $dir    = tempdir;
+    my $github = FakeGitHub->new(
+        pulls => [ FakeGitHub::fake_pull( number => 7 ) ],
+        diffs => { 7 => undef }
+    );
+    my ($entry) = fetch_pulls( github => $github, config => config_in($dir) );
+    is [ $entry->@{qw( too_large diff_bytes )} ], [ 1, undef ];
+    ok !$dir->child(qw( queue 7 head7 pr.diff ))->exists;
+};
+
 subtest "updates the state of pulls that are no longer open" => sub {
     my $dir    = tempdir;
     my $config = config_in($dir);

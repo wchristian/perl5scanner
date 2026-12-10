@@ -122,8 +122,10 @@ sub review_entry ( $config, $pending ) {
 
 sub too_large_review ( $config, $pull ) {
     return {
-        summary => "Not reviewed: the diff has $pull->{diff_bytes} bytes,"
-          . " more than the limit of $config->{max_diff_bytes}.",
+        summary => defined $pull->{diff_bytes}
+        ? "Not reviewed: the diff has $pull->{diff_bytes} bytes,"
+          . " more than the limit of $config->{max_diff_bytes}."
+        : "Not reviewed: the diff is too large for GitHub to send.",
         verdict  => "",
         findings => [],
     };

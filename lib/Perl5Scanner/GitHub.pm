@@ -81,7 +81,8 @@ sub pull ( $self, $number )    #
 
 =head2 pull_diff
 
-Returns the pull request's diff as text.
+Returns the pull request's diff as text, or undef if GitHub refuses to send it
+because it is too large (more than 20,000 lines or 300 files).
 
 =cut
 
@@ -90,6 +91,8 @@ sub pull_diff ( $self, $number ) {
         pull_request_id => $number,
         headers         => { Accept => "application/vnd.github.diff" },
     );
+    # GitHub answers 406 Not Acceptable for diffs over its size limits.
+    return undef if $result->response->code == 406;
     $self->_check($result);
     return $result->response->decoded_content;
 }

@@ -153,6 +153,16 @@ subtest "too large diffs get a note instead of a review" => sub {
     like read_json( $dir->child(qw( reviews 3 head3 review.json )) )->{summary}, qr/999 bytes/;
 };
 
+subtest "diffs GitHub refused to send get a note, too" => sub {
+    my $dir    = tempdir;
+    my $config = state_with_queue( $dir, 3 );
+    my $pr     = $dir->child(qw( queue 3 head3 pr.json ));
+    write_json( $pr, { read_json($pr)->%*, too_large => 1, diff_bytes => undef } );
+    is review_entry( $config, pending_reviews($config) )->{status}, "too_large";
+    like read_json( $dir->child(qw( reviews 3 head3 review.json )) )->{summary},
+      qr/too large for GitHub to send/;
+};
+
 subtest "parse_review accepts a well-formed answer" => sub {
     my ( $review, $error ) = parse_review( finding_json( "stopper", "high" ) );
     is $error, undef;
