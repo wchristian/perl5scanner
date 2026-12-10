@@ -134,7 +134,11 @@ subtest "pages and the index" => sub {
     like $index_html, qr/with Claude Opus 5\.5 \(claude-opus-5-5\) in Claude Code 9\.9\.9,/,
       "each card names the model id and the Claude Code version";
     unlike $index_html, qr/No LLM posts/;
-    like $index_html, qr{x <span class="name">Name 1</span>}, "author names are shown";
+    like $index_html,
+      qr{<a class="user" href="https://github.com/x">\@x</a> <span class="name">Name 1</span>},
+      "authors are linked as \@login, with their name";
+    like $index_html, qr{<p class="verdict">Needs work\.</p>\s*<ul class="findings">},
+      "the verdict comes before the findings";
     like $index_html, qr{<td class="n stop" data-sort="1"><span class="count stopper">1</span>},
       "show stoppers stand out in the table";
     like $index_html, qr{<td class="n zero" data-sort="0">}, "zero counts sort as numbers";

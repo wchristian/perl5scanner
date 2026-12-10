@@ -223,11 +223,11 @@ my $style = <<~'END';
     .pr { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; margin-bottom: 16px; }
     .pr h2 { font-size: 18px; margin: 0 0 4px; }
     .meta, .links { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
-    .links a { color: var(--fg); }
+    .links a, .meta a { color: var(--fg); }
     .state { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 2px; }
     .state.open { color: var(--comment); } .state.merged { color: var(--doc); } .state.closed { color: var(--muted); }
     .what { margin: 6px 0 10px; }
-    .verdict { margin: 10px 0 0; font-weight: 600; }
+    .verdict { margin: 0 0 14px; font-weight: 600; }
     ul.findings { list-style: none; padding: 0; margin: 8px 0 0; columns: 30em; column-gap: 32px; }
     ul.findings > li { padding: 7px 0 7px 12px; border-left: 3px solid var(--cat, var(--line)); margin: 0 0 12px; break-inside: avoid; }
     .tag { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; color: var(--cat); }
@@ -419,9 +419,12 @@ sub controls ($with_open_filter) {
     END
 }
 
-sub author ($report) {
-    my $name = $report->{author_name} ? " ($report->{author_name})" : "";
-    return h( ( $report->{author} // "?" ) . $name );
+sub author_html ($report) {
+    return "?" if not $report->{author};
+    my $login = h( $report->{author} );
+    my $link  = qq(<a class="user" href="https://github.com/$login">\@$login</a>);
+    return $link if not $report->{author_name};
+    return qq($link <span class="name">${\ h( $report->{author_name} ) }</span>);
 }
 
 sub size ($report) {
@@ -436,7 +439,7 @@ sub card ( $report, $report_link ) {
     my $state  = h( $report->{state} );
     my $cost   = defined $latest->{cost_usd} ? sprintf( ", \$%.2f", $latest->{cost_usd} )      : "";
     my $blead = $latest->{blead_sha} ? ", blead at " . h( substr $latest->{blead_sha}, 0, 10 ) : "";
-    my $meta  = join " &middot; ", grep length, author($report), size($report);
+    my $meta  = join " &middot; ", grep length, author_html($report), size($report);
     my $verdict =
       length( $review->{verdict} // "" )
       ? qq(<p class="verdict">${\ inline_html( $review->{verdict} ) }</p>)
@@ -450,8 +453,8 @@ sub card ( $report, $report_link ) {
     <div class="links">${report_html}<a href="${\ h( $report->{url} ) }">pull request on GitHub &#8599;</a>
     &middot; reviewed ${\ display_time( $latest->{reviewed_at} ) } with ${\ h( $latest->{written_by} ) }$cost$blead</div>
     <p class="what">${\ inline_html( $review->{summary} ) }</p>
-    ${\ findings_html( $latest ) }
     $verdict
+    ${\ findings_html( $latest ) }
     </section>
     END
 }
@@ -573,12 +576,6 @@ sub table_row ($report) {
 }
 
 sub display_time ($iso) { $iso =~ s/\A(\S{10})T(\d\d:\d\d).*/$1 $2 UTC/r }
-
-sub author_html ($report) {
-    my $login = h( $report->{author} // "?" );
-    return $login if not $report->{author_name};
-    return qq($login <span class="name">${\ h( $report->{author_name} ) }</span>);
-}
 
 sub count_cell ( $category, $count ) {
     return qq(<td class="n zero" data-sort="0">&middot;</td>) if not $count;
