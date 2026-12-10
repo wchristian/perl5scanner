@@ -238,7 +238,8 @@ my $style = <<~'END';
     .intro .sev, .intro .checked { margin-right: 0; }
     .legend p { margin: 0 0 10px; }
     .legend strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-    .legend .tag { margin-right: 10px; }
+    .legend-grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 2px 18px; }
+    .legend-grid .tag { margin: 0; }
     .clean { color: var(--muted); font-style: italic; margin: 6px 0 0; }
     footer { color: var(--muted); font-size: 13px; margin-top: 32px; }
     @media (max-width: 760px) {
@@ -389,7 +390,7 @@ sub intro ( $config, $root, @revisions ) {
     <p><strong>Prompt:</strong> every review is written from the same prompt. It is shown in full, together
     with what Claude Code is allowed to read, on the <a href="${root}prompt.html">prompt page</a>.</p>
     <div class="legend">
-    <p><strong>Categories</strong> $legend</p>
+    <p><strong>Categories</strong> <span class="legend-grid">$legend</span></p>
     <p><strong>Severity</strong> <span class="sev high">high</span> <span class="sev med">med</span>
     <span class="sev low">low</span><br>how much a finding matters, in the LLM's judgment</p>
     </div>
