@@ -232,10 +232,9 @@ my $style = <<~'END';
     ul.findings { list-style: none; padding: 0; margin: 8px 0 0; columns: 30em; column-gap: 32px; }
     ul.findings > li { padding: 7px 0 7px 12px; border-left: 3px solid var(--cat, var(--line)); margin: 0 0 12px; break-inside: avoid; }
     .tag { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; color: var(--cat); }
-    .sev, .checked { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; margin-right: 6px; }
+    .sev { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; margin-right: 6px; }
     .sev.high { color: var(--high); } .sev.med { color: var(--med); } .sev.low { color: var(--low); }
-    .checked { color: var(--comment); }
-    .intro .sev, .intro .checked { margin-right: 0; }
+    .intro .sev { margin-right: 0; }
     .legend p { margin: 0 0 10px; }
     .legend strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
     .legend-grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 2px 18px; }
@@ -384,9 +383,7 @@ sub intro ( $config, $root, @revisions ) {
     <div class="intro banner">
     <p>These reports are written by ${\ h( $writers || "an LLM" ) } from each pull request's description, commits,
     discussion and diff, with read access to a checkout of blead. They may be wrong, and nothing in them is
-    a requirement of the Perl project: use them or ignore them as you see fit. Findings marked
-    <span class="checked">checked</span> were confirmed against the diff or blead by the LLM, not by a
-    person.</p>
+    a requirement of the Perl project: use them or ignore them as you see fit.</p>
     <p><strong>Prompt:</strong> every review is written from the same prompt. It is shown in full, together
     with what Claude Code is allowed to read, on the <a href="${root}prompt.html">prompt page</a>.</p>
     <div class="legend">
@@ -472,11 +469,9 @@ sub findings_html ($revision) {
 
 sub finding_html ($finding) {
     my ( $category, $severity ) = $finding->@{qw( category severity )};
-    my $checked = $finding->{checked} ? qq(<span class="checked">checked</span>) : "";
     return
         qq(<li class="$category" data-cat="$category" data-sev="$severity">)
       . qq(<span class="tag $category">$categories{$category}</span><span class="sev $severity">$severity</span>)
-      . $checked
       . inline_html( $finding->{text} )
       . "</li>\n";
 }
