@@ -264,9 +264,9 @@ my $script = <<~'END';
         const shown = new Set(boxes.filter(i => i.checked).map(i => i.dataset.cat));
         for (const toggle of document.querySelectorAll("button[data-all]"))
             toggle.setAttribute("aria-pressed", shown.size === boxes.length ? "true" : shown.size ? "mixed" : "false");
-        const openOnly = document.querySelector("#open-only")?.checked, hideLow = document.querySelector("#hide-low").checked;
+        const openOnly = document.querySelector("#open-only")?.checked;
         for (const li of document.querySelectorAll("li[data-cat]"))
-            li.hidden = !shown.has(li.dataset.cat) || (hideLow && li.dataset.sev === "low");
+            li.hidden = !shown.has(li.dataset.cat);
         for (const el of document.querySelectorAll("[data-state]"))
             el.hidden = openOnly && el.dataset.state !== "open";
         for (const card of document.querySelectorAll("section.pr")) {
@@ -448,7 +448,6 @@ sub finding_filters {
     <strong>Show findings:</strong>
     <button type="button" data-all aria-pressed="true" title="turn all categories on or off">all</button>
     $boxes
-    <label><input type="checkbox" id="hide-low"> hide low severity</label>
     </div>
     END
 }
