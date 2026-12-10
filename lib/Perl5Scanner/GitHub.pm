@@ -2,6 +2,8 @@ package Perl5Scanner::GitHub;
 use strictures 2;
 use experimental qw( signatures postderef );
 
+use Cpanel::JSON::XS 'decode_json';
+use Feature::Compat::Try;
 use Mu;
 use Pithub;
 
@@ -31,15 +33,27 @@ lazy pithub => sub ($self) {
     );
 };
 
+sub _check ( $self, $result ) {
+    return if $result->success;
+    my $response = $result->response;
+    my $message  = "";
+    try { $message = decode_json( $response->decoded_content )->{message} // "" }
+    catch ($error) { }
+    die "GitHub API error: "
+      . $response->status_line . " for "
+      . $response->request->uri
+      . ( length $message ? ": $message" : "" ) . "\n";
+}
+
 sub _all ( $self, $result ) {
-    die "GitHub API error: " . $result->response->status_line . "\n" if not $result->success;
+    $self->_check($result);
     my @rows;
     while ( my $row = $result->next ) { push @rows, $row }
     return @rows;
 }
 
 sub _one ( $self, $result ) {
-    die "GitHub API error: " . $result->response->status_line . "\n" if not $result->success;
+    $self->_check($result);
     return $result->content;
 }
 
@@ -76,7 +90,7 @@ sub pull_diff ( $self, $number ) {
         pull_request_id => $number,
         headers         => { Accept => "application/vnd.github.diff" },
     );
-    die "GitHub API error: " . $result->response->status_line . "\n" if not $result->success;
+    $self->_check($result);
     return $result->response->decoded_content;
 }
 
