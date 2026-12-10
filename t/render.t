@@ -92,8 +92,17 @@ subtest "pages and the index" => sub {
         }
     );
     my $config_file = $dir->child("config.json");
-    write_json( $config_file, { state_dir => "$dir", out_dir => "$out" } );
+    write_json( $config_file, { state_dir => "$dir", out_dir => "$out", repo_files() } );
     render_all( load_config($config_file) );
+
+    my $prompt_page = $out->child("prompt.html")->slurp_utf8;
+    like $prompt_page, qr/You are reviewing a pull request to perl5/,
+      "the prompt page shows the prompt";
+    like $prompt_page, qr/&quot;Read\(\.\/pr\.md\)&quot;/, "and the permissions, escaped";
+    like $out->child("index.html")->slurp_utf8, qr{<a href="prompt.html">prompt page</a>},
+      "the index links the prompt page";
+    like $out->child(qw( pr 2.html ))->slurp_utf8, qr{<a href="\.\./prompt.html">},
+      "report pages link it one level up";
 
     my $index = read_json( $out->child("index.json") );
     is [ map $_->{number}, $index->@* ], [ 2, 1 ], "newest pull request first";
@@ -142,7 +151,7 @@ subtest "expiry warnings show on every page and in status.json" => sub {
     my $soon        = POSIX::strftime( "%Y-%m-%d", gmtime( time + 5 * 86400 ) );
     my $config_file = $dir->child("config.json");
     write_json( $config_file,
-        { state_dir => "$dir", out_dir => "$out", claude_token_expires => $soon } );
+        { state_dir => "$dir", out_dir => "$out", claude_token_expires => $soon, repo_files() } );
     render_all( load_config($config_file) );
     like $out->child("index.html")->slurp_utf8,
       qr/<div class="expiry">\n<p>The Claude Code token expires in 5 days/;
@@ -156,10 +165,24 @@ subtest "pages have no expiry box when nothing expires soon" => sub {
     my $out = tempdir;
     add_review( $dir, 3, "ddd", "2026-12-01T00:00:00Z", $review );
     my $config_file = $dir->child("config.json");
-    write_json( $config_file,
-        { state_dir => "$dir", out_dir => "$out", claude_token_expires => "2099-01-01" } );
+    write_json(
+        $config_file,
+        {
+            state_dir            => "$dir",
+            out_dir              => "$out",
+            claude_token_expires => "2099-01-01",
+            repo_files()
+        }
+    );
     render_all( load_config($config_file) );
     unlike $out->child("index.html")->slurp_utf8, qr/class="expiry"/;
 };
 
 done_testing;
+
+sub repo_files () {
+    return (
+        prompt          => "$FindBin::Bin/../prompt.md",
+        claude_settings => "$FindBin::Bin/../deploy/claude-settings.json",
+    );
+}
