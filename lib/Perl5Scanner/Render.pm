@@ -184,7 +184,10 @@ my $style = <<~'END';
     .pipeline h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 4px; }
     .pipeline-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(22em, 1fr)); gap: 0 40px; }
     .pipeline ul { list-style: none; padding: 0; margin: 0; }
-    .pipeline li { margin: 2px 0; font-variant-numeric: tabular-nums; }
+    .pipeline li { margin: 2px 0; font-variant-numeric: tabular-nums; display: flex; gap: .45em; white-space: nowrap; }
+    .pipeline li strong { min-width: 6.5em; }
+    .pipeline li .detail { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .pipeline li .title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     .pipeline li.warn { color: var(--stopper); }
     .prompt-layout { display: grid; grid-template-columns: minmax(0, 75ch) minmax(16em, 1fr); gap: 0 32px; align-items: start; }
     .prompt-text { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px 24px; }
@@ -302,46 +305,62 @@ my $script = <<~'END';
             if (minutes >= 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
             return minutes >= 5 ? `${minutes} min` : `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
         };
-        const ago = iso => `${clock(new Date(iso))} (${span(Date.now() - new Date(iso))} ago)`;
-        const until = date => `${clock(date)} (in ${span(date - Date.now())})`;
+        const ago = iso => `${span(Date.now() - new Date(iso))} ago`;
         const nextTick = after => {
             const step = status.schedule_minutes * 60000;
             return new Date(Math.floor(after / step + 1) * step);
         };
-        const item = (label, text, warn) => {
+        const item = (label, main, detail, warn) => {
             const li = document.createElement("li"), strong = document.createElement("strong");
             strong.textContent = label;
-            li.append(strong, " " + text);
+            li.append(strong, main);
+            if (detail) {
+                const small = document.createElement("span");
+                small.className = "detail";
+                small.textContent = detail;
+                li.append(small);
+            }
             if (warn) li.className = "warn";
             return li;
+        };
+        const titled = (text, title) => {
+            const element = document.createElement("span");
+            element.className = "title";
+            element.textContent = text;
+            element.title = title;
+            return element;
         };
         const show = () => {
             if (!status) return;
             const run = status.run, check = status.github_check, typical = status.typical_review_seconds * 1000;
             const github = [], items = [];
-            if (!check) github.push(item("GitHub:", "not checked yet."));
-            else if (check.ok) github.push(item("GitHub:", `checked at ${ago(check.at)}, ${check.queued} new revision(s) queued.`));
-            else github.push(item("GitHub:", `check at ${ago(check.at)} failed: ${check.error}`, true));
+            if (!check) github.push(item("GitHub", "not checked yet"));
+            else if (check.ok) github.push(item("GitHub", `checked ${ago(check.at)}`, `${check.queued} new`));
+            else github.push(item("GitHub", `check failed ${ago(check.at)}`, check.error, true));
             if (run.state === "running") {
-                github.push(item("Next check:", `at the first ${status.schedule_minutes}-minute mark after this run ends.`));
-                items.push(item("Run:", `going since ${ago(run.run_started_at)}, now at the ${run.phase} step.`));
+                github.push(item("Next check", "after this run"));
+                items.push(item("Run", `${run.phase} step`, `started ${ago(run.run_started_at)}`));
             } else {
-                github.push(item("Next check:", until(nextTick(Date.now()))));
+                const next = nextTick(Date.now());
+                github.push(item("Next check", `in ${span(next - Date.now())}`, clock(next)));
                 if (run.finished_at && run.result !== "ok")
-                    items.push(item("Last run:", `FAILED at ${ago(run.finished_at)}.`, true));
+                    items.push(item("Last run", `FAILED ${ago(run.finished_at)}`, "", true));
             }
-            if (status.last_review)
-                items.unshift(item("Last review:", `#${status.last_review.number}, finished at ${ago(status.last_review.reviewed_at)}.`));
             for (const review of status.reviews_running) {
                 const eta = review.eta ? new Date(review.eta) : null, late = eta && eta < Date.now();
-                items.push(item(`Reviewing #${review.number}:`, `${review.title ?? ""}, started at ${ago(review.started_at)}, `
-                    + (!eta ? "no estimate yet." : late ? `taking longer than the usual ${span(typical)}.` : `done around ${until(eta)}.`)));
+                items.push(item("Reviewing", titled(`#${review.number} ${review.title ?? ""}`, review.title ?? ""),
+                    !eta ? `started ${ago(review.started_at)}`
+                    : late ? `${span(Date.now() - new Date(review.started_at))}, longer than the usual ${span(typical)}`
+                    : `about ${span(eta - Date.now())} left`));
             }
             const left = Math.min(status.waiting, status.reviews_left_today);
             if (status.waiting)
-                items.push(item("Queue:", `${status.waiting} revision(s) waiting, ${left} of them still within today's review limit`
-                    + (status.typical_review_seconds && run.state === "running" && left
-                        ? `, this run done around ${until(new Date(Date.now() + left * typical))}.` : ".")));
+                items.push(item("Queue", `${status.waiting} waiting`,
+                    [left < status.waiting ? `${left} within today's limit` : "",
+                     status.typical_review_seconds && run.state === "running" && left
+                        ? `done around ${clock(new Date(Date.now() + left * typical))}` : ""].filter(Boolean).join(", ")));
+            if (status.last_review)
+                items.push(item("Last review", `#${status.last_review.number}`, ago(status.last_review.reviewed_at)));
             pipeline.querySelector("ul.github").replaceChildren(...github);
             pipeline.querySelector("ul.work").replaceChildren(...items);
         };
