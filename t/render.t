@@ -96,8 +96,8 @@ subtest "pages and the index" => sub {
     render_all( load_config($config_file) );
 
     my $prompt_page = $out->child("prompt.html")->slurp_utf8;
-    like $prompt_page, qr/You are reviewing a pull request to perl5/,
-      "the prompt page shows the prompt";
+    like $prompt_page, qr/<p>You are reviewing a pull request to perl5/,
+      "the prompt page shows the prompt as rendered Markdown";
     like $prompt_page, qr/&quot;Read\(\.\/pr\.md\)&quot;/, "and the permissions, escaped";
     like $out->child("index.html")->slurp_utf8, qr{<a href="prompt.html">prompt page</a>},
       "the index links the prompt page";

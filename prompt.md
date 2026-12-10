@@ -24,6 +24,7 @@ Also check these project conventions, and report what is missing with the catego
 
 Answer with a single JSON object and nothing else, in this form:
 
+```json
 {
   "summary": "One or two sentences on what the pull request does.",
   "verdict": "One sentence: is it ready to merge, and if not, what most needs doing.",
@@ -36,6 +37,7 @@ Answer with a single JSON object and nothing else, in this form:
     }
   ]
 }
+```
 
 - `category` is one of: `stopper` (should block merging), `code` (bugs, edge cases, fragile constructs), `test` (missing or weak tests), `doc` (perldelta, POD, the PR description), `comment` (code comments that are wrong, stale or unfinished), `contributor` (the project conventions above).
 - `severity` is one of: `high`, `med`, `low`: your judgment of how much the finding matters.
