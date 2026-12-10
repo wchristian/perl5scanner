@@ -11,7 +11,7 @@ our @EXPORT_OK = qw( config_from_env github_client );
 
 =head1 NAME
 
-Perl5Scanner - LLM review reports for perl5 pull requests, linked by a non-LLM bot
+Perl5Scanner - LLM review reports for perl5 pull requests
 
 =head1 DESCRIPTION
 
