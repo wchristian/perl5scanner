@@ -461,7 +461,7 @@ sub card ( $report, $report_link ) {
     <h2>#$report->{number} ${\ h( $report->{title} ) }<span class="state $state">$state</span></h2>
     <div class="meta">$meta</div>
     <div class="links">${report_html}<a href="${\ h( $report->{url} ) }">pull request on GitHub &#8599;</a>
-    &middot; reviewed ${\ display_time( $latest->{reviewed_at} ) } with ${\ h( $latest->{model_name} ) }$blead</div>
+    &middot; reviewed ${\ display_time( $latest->{reviewed_at} ) }$blead</div>
     <p class="what">${\ inline_html( $review->{summary} ) }</p>
     $verdict
     ${\ findings_html( $latest ) }

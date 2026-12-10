@@ -116,7 +116,7 @@ subtest "pages and the index" => sub {
     like $page, qr/href="https:\/\/u\/2">pull request on GitHub/,
       "the GitHub link says where it goes";
     unlike $page, qr/id="open-only"/, "a report page has no open-only filter";
-    like $page, qr{reviewed <time datetime="[^"]+">\d{4}-\d\d-\d\d \d\d:\d\d UTC</time> with},
+    like $page, qr{reviewed <time datetime="[^"]+">\d{4}-\d\d-\d\d \d\d:\d\d UTC</time>},
       "review times are machine-readable, with a readable fallback";
 
     my $index_html = $out->child("index.html")->slurp_utf8;
@@ -131,10 +131,9 @@ subtest "pages and the index" => sub {
     like $index_html,
       qr{"merged"><td class="n github"[^>]*><a href="https://u/1">#1&nbsp;&#8599;</a>},
       "the first column links the pull request on GitHub";
-    like $index_html, qr/written by Claude Opus 5\.5 from/,    "the header names the model";
-    like $index_html, qr/UTC<\/time> with Claude Opus 5\.5\W/, "each card names the model";
-    unlike $index_html, qr/claude-opus-5-5\)|Claude Code 9|\$0\.50/,
-      "but not its id, version or cost";
+    like $index_html, qr/written by Claude Opus 5\.5 from/, "the header names the model";
+    unlike $index_html, qr/UTC<\/time> with|claude-opus-5-5\)|Claude Code 9|\$0\.50/,
+      "cards leave the model, its version and the cost to the header and index.json";
     unlike $index_html, qr/No LLM posts/;
     like $index_html,
       qr{<a class="user" href="https://github.com/x">\@x</a> <span class="name">Name 1</span>},
