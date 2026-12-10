@@ -167,6 +167,7 @@ my $style = <<~'END';
     table.summary th, table.summary td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
     table.summary th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; user-select: none; }
     table.summary td.n { text-align: center; font-variant-numeric: tabular-nums; }
+    table.summary td.github { white-space: nowrap; }
     td.stop { color: var(--stopper); font-weight: 700; }
     .zero { color: var(--muted); opacity: .5; }
     .pr { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; margin-bottom: 16px; }
@@ -359,7 +360,7 @@ sub index_page ( $config, @reports ) {
     ${\ intro($config) }
     ${\ controls() }
     <table class="summary">
-    <thead><tr><th data-numeric="1">PR</th><th>Report</th><th>Author</th><th>State</th>$heads<th>GitHub</th></tr></thead>
+    <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th>Author</th><th>State</th>$heads</tr></thead>
     <tbody>
     $rows</tbody>
     </table>
@@ -374,10 +375,10 @@ sub table_row ($report) {
     my $cells  = join "", map count_cell( $_, $counts->{$_} ), @category_order;
     my $number = $report->{number};
     return
-        qq(<tr data-state="$state"><td class="n" data-sort="$number">#$number</td>)
-      . qq(<td><a href="pr/$report->{number}.html">${\ h( $report->{title} ) }</a></td>)
-      . qq(<td>${\ author($report) }</td><td>$state</td>$cells)
-      . qq(<td><a href="${\ h( $report->{url} ) }">pull request &#8599;</a></td></tr>\n);
+        qq(<tr data-state="$state"><td class="n github" data-sort="$number">)
+      . qq(<a href="${\ h( $report->{url} ) }">#$number&nbsp;&#8599;</a></td>)
+      . qq(<td><a href="pr/$number.html">${\ h( $report->{title} ) }</a></td>)
+      . qq(<td>${\ author($report) }</td><td>$state</td>$cells</tr>\n);
 }
 
 sub count_cell ( $category, $count ) {
