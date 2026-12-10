@@ -180,8 +180,9 @@ my $style = <<~'END';
     .source { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--test); border-radius: 10px; padding: 12px 20px; margin-bottom: 20px; }
     .pipeline { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 20px; margin-bottom: 20px; font-size: 14px; }
     .pipeline h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 4px; }
-    .pipeline ul { list-style: none; padding: 0; margin: 0; columns: 2 22em; column-gap: 40px; }
-    .pipeline li { margin: 2px 0; font-variant-numeric: tabular-nums; break-inside: avoid; }
+    .pipeline-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(22em, 1fr)); gap: 0 40px; }
+    .pipeline ul { list-style: none; padding: 0; margin: 0; }
+    .pipeline li { margin: 2px 0; font-variant-numeric: tabular-nums; }
     .pipeline li.warn { color: var(--stopper); }
     .prompt-layout { display: grid; grid-template-columns: minmax(0, 75ch) minmax(16em, 1fr); gap: 0 32px; align-items: start; }
     .prompt-text { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px 24px; }
@@ -296,17 +297,17 @@ my $script = <<~'END';
         const show = () => {
             if (!status) return;
             const run = status.run, check = status.github_check, typical = status.typical_review_seconds * 1000;
-            const items = [];
-            if (!check) items.push(item("GitHub:", "not checked yet."));
-            else if (check.ok) items.push(item("GitHub:", `checked at ${ago(check.at)}, ${check.queued} new revision(s) queued.`));
-            else items.push(item("GitHub:", `check at ${ago(check.at)} failed: ${check.error}`, true));
+            const github = [], items = [];
+            if (!check) github.push(item("GitHub:", "not checked yet."));
+            else if (check.ok) github.push(item("GitHub:", `checked at ${ago(check.at)}, ${check.queued} new revision(s) queued.`));
+            else github.push(item("GitHub:", `check at ${ago(check.at)} failed: ${check.error}`, true));
             if (run.state === "running") {
+                github.push(item("Next check:", `at the first ${status.schedule_minutes}-minute mark after this run ends.`));
                 items.push(item("Run:", `going since ${ago(run.run_started_at)}, now at the ${run.phase} step.`));
-                items.push(item("Next check:", `at the first ${status.schedule_minutes}-minute mark after this run ends.`));
             } else {
+                github.push(item("Next check:", until(nextTick(Date.now()))));
                 if (run.finished_at)
                     items.push(item("Last run:", `${run.result === "ok" ? "finished" : "FAILED"} at ${ago(run.finished_at)}.`, run.result !== "ok"));
-                items.push(item("Next check:", until(nextTick(Date.now()))));
             }
             for (const review of status.reviews_running) {
                 const eta = review.eta ? new Date(review.eta) : null, late = eta && eta < Date.now();
@@ -318,7 +319,8 @@ my $script = <<~'END';
                 items.push(item("Queue:", `${status.waiting} revision(s) waiting, ${left} of them still within today's review limit`
                     + (status.typical_review_seconds && run.state === "running" && left
                         ? `, this run done around ${until(new Date(Date.now() + left * typical))}.` : ".")));
-            pipeline.querySelector("ul").replaceChildren(...items);
+            pipeline.querySelector("ul.github").replaceChildren(...github);
+            pipeline.querySelector("ul.work").replaceChildren(...items);
         };
         const load = () => fetch("pipeline.json", { cache: "no-store" })
             .then(response => response.json()).then(data => { status = data; show(); }).catch(() => {});
@@ -508,7 +510,10 @@ sub index_page ( $config, @reports ) {
     Also as <a href="index.json">JSON</a>. Click a column heading to sort.</p>
     <section class="pipeline" id="pipeline">
     <h2>Pipeline</h2>
-    <ul><li>Loading the status from <a href="pipeline.json">pipeline.json</a>&hellip;</li></ul>
+    <div class="pipeline-columns">
+    <ul class="github"><li>Loading the status from <a href="pipeline.json">pipeline.json</a>&hellip;</li></ul>
+    <ul class="work"></ul>
+    </div>
     </section>
     ${\ intro( $config, "", map $_->{revisions}[0], @reports ) }
     ${\ controls(1) }
