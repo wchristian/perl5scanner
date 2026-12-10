@@ -1,66 +1,144 @@
-#!/bin/bash
-# Runs the perl5scanner steps inside the chroot, each as its own user. Run as
-# root on the host, from cron. Keep this file and /opt/perl5scanner in the chroot
-# owned by root: root on the host executes them.
-set -euo pipefail
+#!/usr/bin/perl
+use strictures 2;
+use experimental qw( signatures postderef );
+
+use Fcntl qw( F_SETFD );
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use POSIX ();
+use Path::Tiny 'path';
+use Perl5Scanner::Files qw( write_json now_iso );
+use Perl5Scanner::Host qw( lock_pipeline mount_once run_command );
+
+=head1 NAME
+
+run - run the perl5scanner steps inside the chroot, each as its own user
+
+=head1 SYNOPSIS
+
+    /srv/p5review/root/opt/perl5scanner/deploy/run
+
+Run as root on the host, every 15 minutes from cron (see F<deploy/cron>). Exits
+at once if the previous run still holds the lock. Mounts what the chroot needs,
+then runs F<bin/fetch>, F<bin/review>, F<bin/render> and F<bin/post>, and
+publishes the pipeline's state with F<bin/status> while it goes. Keep this file
+and F</opt/perl5scanner> in the chroot owned by root: root on the host executes
+them.
+
+C<P5REVIEW_ROOT>, C<P5REVIEW_OUT> and C<P5REVIEW_CLAUDE_TOKEN> override the
+chroot, the document root and the Claude Code token file.
+
+=cut
+
 # cron's PATH lacks the sbin directories, where chroot lives
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+$ENV{PATH} = "/usr/sbin:/usr/bin:/sbin:/bin";
+my $root         = path( $ENV{P5REVIEW_ROOT} || "/srv/p5review/root" );
+my $out          = $ENV{P5REVIEW_OUT}          || "/var/www/p5review";
+my $claude_token = $ENV{P5REVIEW_CLAUDE_TOKEN} || "/srv/p5review/claude-token";
+# p5review runs Claude Code and has no GitHub token; p5post talks to GitHub and never runs an LLM
+my %uid            = ( review => 2101, post => 2102 );
+my $phase_file     = $root->child("var/lib/perl5scanner/pipeline-phase.json");
+my $run_started_at = now_iso();
 
-root=${P5REVIEW_ROOT:-/srv/p5review/root}
-out=${P5REVIEW_OUT:-/var/www/p5review}
-claude_token=${P5REVIEW_CLAUDE_TOKEN:-/srv/p5review/claude-token}
-review_uid=2101  # p5review: runs Claude Code, has no GitHub token
-post_uid=2102    # p5post: talks to GitHub, never runs an LLM
+exit unless    #
+  my $lock = lock_pipeline(0);
+prepare_chroot();
+phase("fetch");
+my $status_loop = start_status_loop();
+publish_status();
+# The host has no Feature::Compat::Try; eval catches a failed step, so that the
+# status still says how the run ended.
+my $ok    = eval { run_steps(); 1 };
+my $error = $@;
+finish( $ok ? "ok" : "failed" );
+die $error if not $ok;
 
-exec 9>/run/lock/p5review.lock
-flock -n 9 || exit 0
-
-mount_once() {  # source, mount point inside the chroot, mount options
-    mountpoint -q "$root/$2" || mount "${@:3}" "$1" "$root/$2"
+sub prepare_chroot () {
+    mount_once( $root, "proc", "proc", "-t", "proc" );
+    mount_once( $root, "/dev", "dev",  "--bind" );
+    mount_once( $root, $out,   "out",  "--bind" );
+    path("/etc/resolv.conf")->copy( $root->child("etc/resolv.conf") );
+    owned_dir( $uid{post},   "queue" );
+    owned_dir( $uid{review}, "reviews" );
+    return;
 }
-mount_once proc proc -t proc
-mount_once /dev dev --bind
-mount_once "$out" out --bind
-cp /etc/resolv.conf "$root/etc/resolv.conf"
-install -d -o "$post_uid" -g "$post_uid" "$root/var/lib/perl5scanner/queue"
-install -d -o "$review_uid" -g "$review_uid" "$root/var/lib/perl5scanner/reviews"
 
-step() {  # uid, command...
-    local uid=$1 home
-    shift
-    home=$(chroot "$root" getent passwd "$uid" | cut -d: -f6)
-    chroot --userspec="$uid:$uid" "$root" /usr/bin/env -i HOME="$home" \
-        PATH="$home/.local/bin:/usr/bin:/bin" LC_ALL=C.UTF-8 DISABLE_AUTOUPDATER=1 "$@"
+sub owned_dir ( $uid, $name )    #
+{ run_command( "install", "-d", "-o", $uid, "-g", $uid, "$root/var/lib/perl5scanner/$name" ) }
+
+sub phase ($phase) {
+    write_phase( state => "running", phase => $phase, phase_started_at => now_iso() );
 }
 
-# The phase file is the status panel's view of this run; bin/status turns it,
-# with the review and fetch records, into pipeline.json for the index.
-phase_file="$root/var/lib/perl5scanner/pipeline-phase.json"
-run_started=$(date -u +%FT%TZ)
-write_phase() {  # JSON members after run_started_at
-    printf '{"run_started_at":"%s",%s}\n' "$run_started" "$1" >"$phase_file.tmp"
-    mv "$phase_file.tmp" "$phase_file"
+sub write_phase (%fields) {
+    write_json( $phase_file, { run_started_at => $run_started_at, %fields } );
 }
-phase() { write_phase "$(printf '"state":"running","phase":"%s","phase_started_at":"%s"' "$1" "$(date -u +%FT%TZ)")"; }
-publish_status() { step "$post_uid" /opt/perl5scanner/bin/status || true; }
-finish() {
-    local exit_code=$? result=ok
-    [ "$exit_code" = 0 ] || result=failed
-    kill "$status_loop" 2>/dev/null || true
-    write_phase "$(printf '"state":"idle","result":"%s","finished_at":"%s"' "$result" "$(date -u +%FT%TZ)")"
-    publish_status
-}
-phase fetch
-( while sleep 20; do publish_status; done ) &
-status_loop=$!
-trap finish EXIT
-publish_status
 
-step "$post_uid" /opt/perl5scanner/bin/fetch
-phase review
-publish_status
-step "$review_uid" /opt/perl5scanner/bin/review 3<"$claude_token"
-phase render
-step "$post_uid" /opt/perl5scanner/bin/render
-phase post
-step "$post_uid" /opt/perl5scanner/bin/post
+sub start_status_loop () {
+    my $pid = fork // die "can't fork the status loop: $!\n";
+    return $pid if $pid;
+    while (1) { sleep 20; publish_status() }
+}
+
+sub publish_status () {
+    eval { step( post => "/opt/perl5scanner/bin/status" ) };
+    return;
+}
+
+sub step ( $user, $program, %options ) {
+    my ( $uid, $home ) = ( $uid{$user}, home_of( $uid{$user} ) );
+    my @command = (
+        "chroot",         "--userspec=$uid:$uid", "$root", "/usr/bin/env", "-i",    #
+        "HOME=$home",     "PATH=$home/.local/bin:/usr/bin:/bin",                    #
+        "LC_ALL=C.UTF-8", "DISABLE_AUTOUPDATER=1", $program
+    );
+    my $pid = fork // die "can't fork for $program: $!\n";
+    exec_with_token( $options{token_on_fd3}, @command ) if not $pid;
+    waitpid $pid, 0;
+    die "$program failed with exit status $?\n" if $?;
+    return;
+}
+
+sub home_of ($uid) {
+    my $entry = `chroot '$root' getent passwd $uid`;
+    die "no user $uid in the chroot\n" if not $entry;
+    return ( split /:/, $entry )[5];
+}
+
+# The Claude Code token reaches bin/review as file descriptor 3, so that it never
+# shows up in a command line or in a file that the reviewing user can read.
+sub exec_with_token ( $token_file, @command ) {
+    if ($token_file) {
+        POSIX::_exit(126) unless    #
+          open my $token, "<", $token_file;
+        POSIX::_exit(126) unless    #
+          defined POSIX::dup2( fileno $token, 3 );
+        # Perl marks descriptors above 2 close-on-exec, and dup2 keeps that mark
+        # when the token already landed on 3.
+        open my $fd3, "<&=", 3;
+        fcntl $fd3, F_SETFD, 0;
+    }
+    # The braces tell Perl that falling through after a failed exec is intended.
+    { exec @command }
+    POSIX::_exit(127);
+}
+
+sub run_steps () {
+    step( post => "/opt/perl5scanner/bin/fetch" );
+    phase("review");
+    publish_status();
+    step( review => "/opt/perl5scanner/bin/review", token_on_fd3 => $claude_token );
+    phase("render");
+    step( post => "/opt/perl5scanner/bin/render" );
+    phase("post");
+    step( post => "/opt/perl5scanner/bin/post" );
+    return;
+}
+
+sub finish ($result) {
+    kill "TERM", $status_loop;
+    waitpid $status_loop, 0;
+    write_phase( state => "idle", result => $result, finished_at => now_iso() );
+    publish_status();
+    return;
+}

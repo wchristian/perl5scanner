@@ -1,47 +1,69 @@
-#!/bin/bash
-# Renews the Let's Encrypt certificate with certbot inside the chroot and, when it
-# changed, installs it for lighttpd on the host and reloads lighttpd. Run as root on
-# the host, daily from cron. certbot answers the HTTP-01 challenge by writing into
-# /var/www/acme, which lighttpd serves under /.well-known/acme-challenge/ for every
-# host name, and which is bind-mounted into the chroot.
-set -euo pipefail
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+#!/usr/bin/perl
+use strictures 2;
+use experimental qw( signatures postderef );
 
-root=${P5REVIEW_ROOT:-/srv/p5review/root}
-name=${CERT_NAME:-marketequalizer}
-certs=/etc/lighttpd/certs
-live="$root/etc/letsencrypt/live/$name"
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use Path::Tiny 'path';
+use Time::Piece;
+use Perl5Scanner::Files qw( write_json now_iso );
+use Perl5Scanner::Host qw( lock_pipeline mount_once run_command );
 
-# Shares the pipeline's lock, so that the mounts aren't set up twice at once.
-exec 9>/run/lock/p5review.lock
-flock -w 3600 9
+=head1 NAME
 
-mount_once() {  # source, mount point inside the chroot, mount options
-    mountpoint -q "$root/$2" || mount "${@:3}" "$1" "$root/$2"
+renew-cert - renew the Let's Encrypt certificate and install it for lighttpd
+
+=head1 SYNOPSIS
+
+    /srv/p5review/root/opt/perl5scanner/deploy/renew-cert
+
+Run as root on the host, daily from cron (see F<deploy/certbot.cron>). Runs
+C<certbot renew> inside the chroot; certbot answers the HTTP-01 challenge by
+writing into F</var/www/acme>, which lighttpd serves under
+F</.well-known/acme-challenge/> for every host name and which is bind-mounted
+into the chroot. Records the certificate's expiry date for the warnings on the
+report pages, and when the certificate changed, installs it in
+F</etc/lighttpd/certs> and reloads lighttpd.
+
+C<P5REVIEW_ROOT> and C<CERT_NAME> override the chroot and the certificate name.
+
+=cut
+
+$ENV{PATH} = "/usr/sbin:/usr/bin:/sbin:/bin";
+# Keeps the private key unreadable to others while it is written.
+umask 077;
+my $root  = path( $ENV{P5REVIEW_ROOT} || "/srv/p5review/root" );
+my $name  = $ENV{CERT_NAME} || "marketequalizer";
+my $certs = path("/etc/lighttpd/certs");
+my $live  = $root->child("etc/letsencrypt/live/$name");
+
+die "the pipeline held the lock for an hour\n" unless    #
+  my $lock = lock_pipeline(3600);
+mount_once( $root, "proc", "proc", "-t", "proc" );
+mount_once( $root, "/dev", "dev", "--bind" );
+$root->child("var/www/acme")->mkpath;
+mount_once( $root, "/var/www/acme", "var/www/acme", "--bind" );
+path("/etc/resolv.conf")->copy( $root->child("etc/resolv.conf") );
+
+run_command(
+    "chroot",  "$root", "/usr/bin/env", "-i",          "PATH=$ENV{PATH}", "LC_ALL=C.UTF-8",    #
+    "certbot", "renew", "--quiet",      "--cert-name", $name
+);
+write_json( $root->child("var/lib/perl5scanner/certificate.json"),
+    { expires_on => expiry_date( $live->child("cert.pem") ), checked_at => now_iso() } );
+
+my $pem       = $live->child("privkey.pem")->slurp_raw . $live->child("cert.pem")->slurp_raw;
+my $installed = $certs->child("$name.pem");
+exit if $installed->exists and $installed->slurp_raw eq $pem;
+$certs->child("chain.pem")->spew_raw( $live->child("chain.pem")->slurp_raw );
+$certs->child("chain.pem")->chmod(0644);
+$installed->spew_raw($pem);
+run_command( "systemctl", "reload", "lighttpd" );
+print "installed a renewed certificate and reloaded lighttpd\n";
+
+sub expiry_date ($cert) {
+    my $not_after = `openssl x509 -enddate -noout -in '$cert'`;
+    die "openssl could not read $cert\n"
+      if not $not_after =~ /notAfter=(\w+) +(\d+) (\S+) (\d+) GMT/;
+    return Time::Piece->strptime( "$1 $2 $3 $4", "%b %d %H:%M:%S %Y" )->strftime("%Y-%m-%d");
 }
-mount_once proc proc -t proc
-mount_once /dev dev --bind
-install -d "$root/var/www/acme"
-mount_once /var/www/acme var/www/acme --bind
-cp /etc/resolv.conf "$root/etc/resolv.conf"
-
-chroot "$root" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 \
-    certbot renew --quiet --cert-name "$name"
-
-# For the expiry warning on the report pages; see Perl5Scanner::Expiry.
-not_after=$(openssl x509 -enddate -noout -in "$live/cert.pem" | cut -d= -f2)
-printf '{ "expires_on": "%s", "checked_at": "%s" }\n' \
-    "$(date -u -d "$not_after" +%F)" "$(date -u +%FT%TZ)" \
-    > "$root/var/lib/perl5scanner/certificate.json"
-
-new=$(mktemp "$certs/.pem.XXXXXX")
-cat "$live/privkey.pem" "$live/cert.pem" > "$new"
-if cmp -s "$new" "$certs/$name.pem"; then
-    rm -f "$new"
-    exit 0
-fi
-chmod 600 "$new"
-install -m 644 "$live/chain.pem" "$certs/chain.pem"
-mv "$new" "$certs/$name.pem"
-systemctl reload lighttpd
-echo "installed a renewed certificate and reloaded lighttpd"
