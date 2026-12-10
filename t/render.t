@@ -54,8 +54,16 @@ sub add_review ( $dir, $number, $sha, $reviewed_at, $data ) {
     );
     my $queue = $dir->child( queue => $number, $sha );
     $queue->mkpath;
-    write_json( $queue->child("pr.json"),
-        { author_name => "Name $number", additions => 10, deletions => 2, changed_files => 1 } );
+    write_json(
+        $queue->child("pr.json"),
+        {
+            author_name   => "Name $number",
+            additions     => 10,
+            deletions     => 2,
+            changed_files => 1,
+            created_at    => "2026-11-0${number}T08:00:00Z",
+        }
+    );
     return;
 }
 
@@ -107,8 +115,10 @@ subtest "pages and the index" => sub {
     my $index = read_json( $out->child("index.json") );
     is [ map $_->{number}, $index->@* ], [ 2, 1 ], "newest pull request first";
     is [ $index->[0]->@{qw( head_sha author_name additions )} ], [ "ccc", "Name 2", 10 ];
-    is [ $index->[1]->@{qw( show_stoppers state )} ],            [ 1, "merged" ];
-    is $index->[1]{counts}{code},                                2;
+    is $index->[0]{created_at}, "2026-11-02T08:00:00Z",
+      "index.json says when a pull request was opened";
+    is [ $index->[1]->@{qw( show_stoppers state )} ], [ 1, "merged" ];
+    is $index->[1]{counts}{code},                     2;
 
     my $page = $out->child(qw( pr 2.html ))->slurp_utf8;
     unlike $page, qr/<script>evil/, "LLM output can't add scripts";
@@ -138,6 +148,9 @@ subtest "pages and the index" => sub {
     like $index_html,
       qr{<a class="user" href="https://github.com/x">\@x</a> <span class="name">Name 1</span>},
       "authors are linked as \@login, with their name";
+    like $index_html, qr{<td class="opened" data-sort="2026-11-02T08:00:00Z"><time },
+      "the table says when a pull request was opened";
+    like $index_html, qr{opened <time datetime="2026-11-02T08:00:00Z">}, "and so does its card";
     like $index_html, qr{<p class="verdict">Needs work\.</p>\s*<ul class="findings">},
       "the verdict comes before the findings";
     like $index_html, qr{<td class="n stop" data-sort="1"><span class="count stopper">1</span>},

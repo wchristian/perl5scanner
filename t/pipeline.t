@@ -36,6 +36,7 @@ subtest "an idle pipeline with no history" => sub {
     is $status->{reviews_running},        [];
     is $status->{waiting},                0;
     is $status->{typical_review_seconds}, undef;
+    is $status->{last_review},            undef;
     is $status->{schedule_minutes},       15;
 };
 
@@ -84,6 +85,8 @@ subtest "a run in its review step" => sub {
         },
       ];
     is $status->{waiting}, 2, "queued revisions not being reviewed";
+    is $status->{last_review}, { number => 8, reviewed_at => "2026-12-10T12:10:00Z" },
+      "the newest finished review";
     is $status->{github_check}{queued}, 2;
 };
 

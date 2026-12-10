@@ -84,7 +84,8 @@ sub collect_reports ($config) {
           read_json( $state_dir->child( queue => $number, $revisions[0]{sha}, "pr.json" ), {} );
         push @reports,
           {
-            $pull->%{qw( title author author_name url additions deletions changed_files )},
+            $pull->%{
+                qw( title author author_name url created_at additions deletions changed_files )},
             state => "unknown",
             ( $prs->{$number} // {} )->%*,
             number    => 0 + $number,
@@ -136,7 +137,8 @@ sub index_row ($report) {
     my $latest = $report->{revisions}[0];
     return {
         $report->%{
-            qw( number title author author_name url state additions deletions changed_files )},
+            qw( number title author author_name url state created_at additions deletions changed_files )
+        },
         reviewed_at   => $latest->{reviewed_at},
         head_sha      => $latest->{sha},
         blead_sha     => $latest->{blead_sha},
@@ -203,7 +205,8 @@ my $style = <<~'END';
     table.summary th, table.summary td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
     table.summary th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; user-select: none; }
     table.summary td.n { text-align: center; font-variant-numeric: tabular-nums; }
-    table.summary td.github, table.summary td.who { white-space: nowrap; }
+    table.summary td.github, table.summary td.who, table.summary td.opened { white-space: nowrap; }
+    table.summary td.opened { color: var(--muted); font-size: 13px; }
     table.summary a { text-decoration: none; }
     table.summary a:hover { text-decoration: underline; }
     table.summary tbody tr:hover { background: color-mix(in srgb, var(--line) 35%, transparent); }
@@ -238,7 +241,7 @@ my $style = <<~'END';
     @media (max-width: 760px) {
       main { padding: 20px 12px 60px; }
       h1 { font-size: 22px; }
-      table.summary .who, table.summary .st { display: none; }
+      table.summary .who, table.summary .opened, table.summary .st { display: none; }
       .prompt-layout { grid-template-columns: minmax(0, 1fr); }
       .source .mark { width: 32px; height: 32px; }
     }
@@ -306,9 +309,11 @@ my $script = <<~'END';
                 items.push(item("Run:", `going since ${ago(run.run_started_at)}, now at the ${run.phase} step.`));
             } else {
                 github.push(item("Next check:", until(nextTick(Date.now()))));
-                if (run.finished_at)
-                    items.push(item("Last run:", `${run.result === "ok" ? "finished" : "FAILED"} at ${ago(run.finished_at)}.`, run.result !== "ok"));
+                if (run.finished_at && run.result !== "ok")
+                    items.push(item("Last run:", `FAILED at ${ago(run.finished_at)}.`, true));
             }
+            if (status.last_review)
+                items.unshift(item("Last review:", `#${status.last_review.number}, finished at ${ago(status.last_review.reviewed_at)}.`));
             for (const review of status.reviews_running) {
                 const eta = review.eta ? new Date(review.eta) : null, late = eta && eta < Date.now();
                 items.push(item(`Reviewing #${review.number}:`, `${review.title ?? ""}, started at ${ago(review.started_at)}, `
@@ -451,7 +456,8 @@ sub card ( $report, $report_link ) {
     my $review = $latest->{review};
     my $state  = h( $report->{state} );
     my $blead = $latest->{blead_sha} ? ", blead at " . h( substr $latest->{blead_sha}, 0, 10 ) : "";
-    my $meta  = join " &middot; ", grep length, author_html($report), size($report);
+    my $meta  = join " &middot; ", grep length, author_html($report),
+      ( $report->{created_at} ? "opened " . opened($report) : "" ), size($report);
     my $verdict =
       length( $review->{verdict} // "" )
       ? qq(<p class="verdict">${\ inline_html( $review->{verdict} ) }</p>)
@@ -519,7 +525,7 @@ sub index_page ( $config, @reports ) {
     ${\ controls(1) }
     <div class="table-wrap">
     <table class="summary">
-    <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th class="who">Author</th><th class="st">State</th>$heads</tr></thead>
+    <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th class="who">Author</th><th class="opened">Opened</th><th class="st">State</th>$heads</tr></thead>
     <tbody>
     $rows</tbody>
     </table>
@@ -584,12 +590,16 @@ sub table_row ($report) {
         qq(<tr data-state="$state"><td class="n github" data-sort="$number">)
       . qq(<a href="${\ h( $report->{url} ) }">#$number&nbsp;&#8599;</a></td>)
       . qq(<td><a href="pr/$number.html">${\ h( $report->{title} ) }</a></td>)
-      . qq(<td class="who">${\ author_html($report) }</td><td class="st"><span class="state $state">$state</span></td>)
+      . qq(<td class="who">${\ author_html($report) }</td>)
+      . qq(<td class="opened" data-sort="${\ h( $report->{created_at} // "" ) }">${\ opened($report) }</td>)
+      . qq(<td class="st"><span class="state $state">$state</span></td>)
       . qq($cells</tr>\n);
 }
 
 sub display_time ($iso)    #
 { qq(<time datetime="$iso">) . ( $iso =~ s/\A(\S{10})T(\d\d:\d\d).*/$1 $2 UTC/r ) . "</time>" }
+
+sub opened ($report) { $report->{created_at} ? display_time( $report->{created_at} ) : "" }
 
 sub count_cell ( $category, $count ) {
     return qq(<td class="n zero" data-sort="0">&middot;</td>) if not $count;

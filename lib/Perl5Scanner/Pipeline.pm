@@ -28,8 +28,9 @@ Returns a hashref with C<run> (the phase file that C<deploy/run> writes into
 the state directory), C<github_check> (written by C<bin/fetch>),
 C<reviews_running> (each with number, title, C<started_at> and C<eta>),
 C<waiting> (revisions queued but not being reviewed), C<reviews_left_today>,
-C<typical_review_seconds> (the median of the last 30 finished reviews) and
-C<schedule_minutes>.
+C<typical_review_seconds> (the median of the last 30 finished reviews),
+C<last_review> (number and C<reviewed_at> of the newest finished review, or
+undef) and C<schedule_minutes>.
 
 =cut
 
@@ -49,6 +50,7 @@ sub pipeline_status ($config) {
         waiting                => pending_reviews($config) - @running,
         reviews_left_today     => $left_today < 0 ? 0 : $left_today,
         typical_review_seconds => $typical,
+        last_review            => last_review($state_dir),
     };
 }
 
@@ -59,6 +61,14 @@ sub typical_review_seconds ($state_dir) {
     my @seconds = sort { $a <=> $b } map $_->[1], @durations;
     return undef if not @seconds;
     return $seconds[ $#seconds / 2 ];
+}
+
+sub last_review ($state_dir) {
+    my ($newest) = sort { $b->{reviewed_at} cmp $a->{reviewed_at} }
+      grep +( ( $_->{status} // "" ) eq "reviewed" and $_->{reviewed_at} ),
+      map +{ read_json($_)->%*, number => 0 + $_->parent->parent->basename },
+      all_meta_files($state_dir);
+    return $newest ? { $newest->%{qw( number reviewed_at )} } : undef;
 }
 
 sub all_meta_files ($state_dir) {
