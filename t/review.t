@@ -14,6 +14,7 @@ $bin->child("claude")->spew_raw(<<~'END');
     #!/usr/bin/perl
     use strict;
     use warnings;
+    if ( "@ARGV" eq "--version" ) { print "9.9.9 (Claude Code)\n"; exit }
     exit 3 if $ENV{FAKE_CLAUDE_FAIL};
     open my $args, ">", "args.txt" or die;
     print $args join( "\n", @ARGV ), "\n";
@@ -24,7 +25,8 @@ $bin->child("claude")->spew_raw(<<~'END');
     $answer =~ s/(["\\])/\\$1/g;
     $answer =~ s/\n/\\n/g;
     print qq({"type":"result","is_error":false,"result":"$answer",)
-      . qq("total_cost_usd":0.25,"permission_denials":[{"tool_name":"Bash"}]}\n);
+      . qq("total_cost_usd":0.25,"permission_denials":[{"tool_name":"Bash"}],)
+      . qq("modelUsage":{"claude-haiku-5-5":{"outputTokens":40},"claude-opus-5-5":{"outputTokens":900}}}\n);
     END
 $bin->child("claude")->chmod(0755);
 local $ENV{PATH} = "$bin:$ENV{PATH}";
@@ -108,7 +110,9 @@ subtest "a review runs Claude Code in a directory with only the pull request's f
     my $config = state_with_queue( $dir, 3 );
     my $meta   = review_entry( $config, pending_reviews($config) );
     is [ $meta->@{qw( status cost_usd blead_sha )} ], [ "reviewed", 0.25, "bleadsha" ];
-    is $meta->{permission_denials},                   [ { tool_name => "Bash" } ];
+    is [ $meta->@{qw( model_id claude_code_version )} ], [ "claude-opus-5-5", "9.9.9" ],
+      "the model that wrote most of the output, and the Claude Code version";
+    is $meta->{permission_denials}, [ { tool_name => "Bash" } ];
     my $review_dir = $dir->child(qw( reviews 3 head3 ));
     is read_json( $review_dir->child("review.json") ),
       {

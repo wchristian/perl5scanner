@@ -41,8 +41,17 @@ sub add_review ( $dir, $number, $sha, $reviewed_at, $data ) {
     my $review_dir = $dir->child( reviews => $number, $sha );
     $review_dir->mkpath;
     write_json( $review_dir->child("review.json"), $data );
-    write_json( $review_dir->child("meta.json"),
-        { status => "reviewed", reviewed_at => $reviewed_at, model => "opus", cost_usd => 0.5 } );
+    write_json(
+        $review_dir->child("meta.json"),
+        {
+            status              => "reviewed",
+            reviewed_at         => $reviewed_at,
+            model               => "opus",
+            model_id            => "claude-opus-5-5",
+            claude_code_version => "9.9.9",
+            cost_usd            => 0.5,
+        }
+    );
     my $queue = $dir->child( queue => $number, $sha );
     $queue->mkpath;
     write_json( $queue->child("pr.json"),
@@ -104,8 +113,12 @@ subtest "pages and the index" => sub {
     like $index_html,
       qr{"merged"><td class="n github"[^>]*><a href="https://u/1">#1&nbsp;&#8599;</a>},
       "the first column links the pull request on GitHub";
-    like $index_html, qr/x \(Name 1\)/,               "author names are shown";
-    like $index_html, qr/<td class="n stop">1<\/td>/, "show stoppers stand out in the table";
+    like $index_html,
+      qr/written by Claude Opus 5\.5 \(claude-opus-5-5\) in Claude Code 9\.9\.9 from/,
+      "the header names the model and the Claude Code version";
+    unlike $index_html, qr/No LLM posts/;
+    like $index_html,   qr/x \(Name 1\)/,               "author names are shown";
+    like $index_html,   qr/<td class="n stop">1<\/td>/, "show stoppers stand out in the table";
     my @scripts = $index_html =~ m{<script>(.*?)</script>}gs;
     is scalar @scripts, 1, "the page has exactly one script";
     like $index_html, qr/script-src 'sha256-\Q${\ sha256_base64( $scripts[0] ) }\E='/,

@@ -99,6 +99,9 @@ sub revision ($dir) {
         status      => $meta->{status}      // "reviewed",
         reviewed_at => $meta->{reviewed_at} // "",
         model       => $meta->{model}       // "",
+        model_id    => $meta->{model_id},
+        claude_code => $meta->{claude_code_version},
+        written_by  => written_by($meta),
         cost_usd    => $meta->{cost_usd},
         blead_sha   => $meta->{blead_sha},
         review      => $review,
@@ -118,6 +121,16 @@ sub render_all ($config) {
     return @reports;
 }
 
+sub written_by ($meta) {
+    my $id = $meta->{model_id} // "";
+    my $name =
+      $id =~ /\Aclaude-([a-z]+)-(\d+)-(\d+)\z/
+      ? "Claude \u$1 $2.$3 ($id)"
+      : $id || $meta->{model} || "an unknown model";
+    return "$name in Claude Code"
+      . ( $meta->{claude_code_version} ? " $meta->{claude_code_version}" : "" );
+}
+
 sub index_row ($report) {
     my $latest = $report->{revisions}[0];
     return {
@@ -126,6 +139,8 @@ sub index_row ($report) {
         reviewed_at   => $latest->{reviewed_at},
         head_sha      => $latest->{sha},
         blead_sha     => $latest->{blead_sha},
+        model_id      => $latest->{model_id},
+        claude_code   => $latest->{claude_code},
         status        => $latest->{status},
         counts        => $latest->{counts},
         show_stoppers => $latest->{counts}{stopper},
@@ -250,16 +265,18 @@ sub expiry_html ($config) {
       . "</div>\n";
 }
 
-sub intro ($config) {
-    my $code   = h( $config->{code_url} );
-    my $legend = join " ", map qq(<span class="tag $_">$categories{$_}</span>), @category_order;
+sub intro ( $config, @revisions ) {
+    my %seen;
+    my $writers = join " or ", grep !$seen{$_}++, map $_->{written_by}, @revisions;
+    my $code    = h( $config->{code_url} );
+    my $legend  = join " ", map qq(<span class="tag $_">$categories{$_}</span>), @category_order;
     return expiry_html($config) . <<~"END";
     <div class="intro banner">
-    <p>These reports are written by an LLM (Claude Code) from each pull request's description, commits,
+    <p>These reports are written by ${\ h( $writers || "an LLM in Claude Code" ) } from each pull request's description, commits,
     discussion and diff, with read access to a checkout of blead. They may be wrong, and nothing in them is
     a requirement of the Perl project: use them or ignore them as you see fit. Findings marked
     <span class="checked">checked</span> were confirmed against the diff or blead by the LLM, not by a
-    person. No LLM posts anything on GitHub; the link there comes from a plain script.
+    person.
     Source: <a href="$code">$code</a></p>
     <p>Categories: $legend. Severity <span class="sev high">high</span> <span class="sev med">med</span>
     <span class="sev low">low</span> is the LLM's judgment of how much a finding matters.</p>
@@ -310,7 +327,7 @@ sub card ( $report, $report_link ) {
     <h2>#$report->{number} ${\ h( $report->{title} ) }<span class="state $state">$state</span></h2>
     <div class="meta">$meta</div>
     <div class="links">${report_html}<a href="${\ h( $report->{url} ) }">pull request on GitHub &#8599;</a>
-    &middot; reviewed $latest->{reviewed_at} with ${\ h( $latest->{model} ) }$cost$blead</div>
+    &middot; reviewed $latest->{reviewed_at} with ${\ h( $latest->{written_by} ) }$cost$blead</div>
     <p class="what">${\ inline_html( $review->{summary} ) }</p>
     ${\ findings_html( $latest ) }
     $verdict
@@ -343,7 +360,7 @@ sub report_page ( $config, $report ) {
     return page( "perl5 PR $title", <<~"END" );
     <p class="sub"><a href="../index.html">&larr; all reports</a></p>
     <h1>LLM review of perl5 pull request #$report->{number}</h1>
-    ${\ intro($config) }
+    ${\ intro( $config, $report->{revisions}[0] ) }
     ${\ controls() }
     ${\ card( $report, 0 ) }
     END
@@ -357,7 +374,7 @@ sub index_page ( $config, @reports ) {
     <h1>LLM reviews of perl5 pull requests</h1>
     <p class="sub">${\ scalar @reports } pull requests reviewed, updated ${\ now_iso() }.
     Also as <a href="index.json">JSON</a>. Click a column heading to sort.</p>
-    ${\ intro($config) }
+    ${\ intro( $config, map $_->{revisions}[0], @reports ) }
     ${\ controls() }
     <table class="summary">
     <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th>Author</th><th>State</th>$heads</tr></thead>

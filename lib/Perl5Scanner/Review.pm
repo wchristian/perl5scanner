@@ -101,7 +101,8 @@ sub review_entry ( $config, $pending ) {
     }
 
     my $blead = read_json( path( $config->{state_dir} )->child("blead.json"), {} );
-    $meta->{blead_sha} = $blead->{sha};
+    $meta->{blead_sha}           = $blead->{sha};
+    $meta->{claude_code_version} = claude_code_version();
     $dir->child("pr.md")->spew_utf8( pr_markdown($pull) );
     $queue_dir->child("pr.diff")->copy( $dir->child("pr.diff") );
     my $output = $dir->child("claude.json");
@@ -139,6 +140,7 @@ sub record_result ( $dir, $meta, $exit, $output ) {
     $meta->{exit_code}          = $exit;
     $meta->{cost_usd}           = $result->{total_cost_usd};
     $meta->{permission_denials} = $result->{permission_denials} // [];
+    $meta->{model_id}           = main_model( $result->{modelUsage} // {} );
     $meta->{status}             = "failed";
     return if $exit or $result->{is_error} or not length( $result->{result} // "" );
     my ( $review, $error ) = parse_review( $result->{result} );
@@ -188,6 +190,27 @@ sub parse_review ($text) {
           };
     }
     return { summary => $data->{summary}, verdict => $data->{verdict}, findings => \@findings };
+}
+
+sub claude_code_version () {
+    return "" unless    #
+      open my $output, "-|", "claude", "--version";
+    my ($version) = ( <$output> // "" ) =~ /\A(\d\S*)/;
+    return $version // "";
+}
+
+=head2 main_model
+
+Returns the id of the model that wrote most of the output, from Claude Code's
+C<modelUsage>, because Claude Code also uses smaller models for side tasks.
+
+=cut
+
+sub main_model ($usage) {
+    my ($main) =
+      sort { ( $usage->{$b}{outputTokens} // 0 ) <=> ( $usage->{$a}{outputTokens} // 0 ) }
+      keys $usage->%*;
+    return $main;
 }
 
 sub run_in_dir ( $dir, $output, @command ) {
