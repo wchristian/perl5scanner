@@ -69,8 +69,8 @@ sub state_with_queue ( $dir, @numbers ) {
 }
 
 sub finding_json ( $category, $severity ) {
-    my $finding = qq({"category":"$category","severity":"$severity","text":"T"});
-    return qq({"summary":"S","verdict":"V","findings":[$finding]});
+    return qq({"summary":"S","verdict":"V","findings":)    #
+      . qq([{"category":"$category","severity":"$severity","text":"T"}]});
 }
 
 subtest "pending reviews come newest first" => sub {

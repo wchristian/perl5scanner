@@ -239,10 +239,10 @@ sub pr_markdown ($pull) {
 }
 
 sub discussion_entry ($entry) {
-    my $where   = $entry->{path}  ? " on $entry->{path} line " . ( $entry->{line} // "?" ) : "";
-    my $state   = $entry->{state} ? " ($entry->{state})"                                   : "";
-    my $heading = "$entry->{kind}$state by $entry->{author}$where, $entry->{created_at}";
-    return "### $heading\n\n$entry->{body}\n\n";
+    my $where = $entry->{path}  ? " on $entry->{path} line " . ( $entry->{line} // "?" ) : "";
+    my $state = $entry->{state} ? " ($entry->{state})"                                   : "";
+    return "### $entry->{kind}$state by $entry->{author}$where, $entry->{created_at}\n\n"    #
+      . "$entry->{body}\n\n";
 }
 
 1;

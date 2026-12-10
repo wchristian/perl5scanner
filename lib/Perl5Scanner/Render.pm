@@ -321,9 +321,9 @@ sub findings_html ($revision) {
     my @findings = $revision->{review}{findings}->@*;
     return qq(<p class="clean">Not reviewed.</p>)    if $revision->{status} eq "too_large";
     return qq(<p class="clean">No issues found.</p>) if not @findings;
-    my $items  = join "", map finding_html($_), @findings;
-    my $hidden = qq(<p class="clean all-hidden" hidden>All findings are hidden by the filters.</p>);
-    return qq(<ul class="findings">\n$items</ul>\n$hidden);
+    my $items = join "", map finding_html($_), @findings;
+    return qq(<ul class="findings">\n$items</ul>\n)    #
+      . qq(<p class="clean all-hidden" hidden>All findings are hidden by the filters.</p>);
 }
 
 sub finding_html ($finding) {

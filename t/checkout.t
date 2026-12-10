@@ -17,13 +17,14 @@ sub git_in ( $dir, @args ) {
 sub commit_file ( $name, $content ) {
     $upstream->child($name)->spew_raw($content);
     git_in( $upstream, "add", $name );
-    my @identity = ( "-c", "user.name=t", "-c", "user.email=t\@t" );
-    git_in( $upstream, @identity, "commit", "--quiet", "-m", $name );
+    git_in( $upstream, "commit", "--quiet", "-m", $name );
     chomp( my $sha = `git -C $upstream rev-parse HEAD` );
     return $sha;
 }
 
-git_in( $upstream, "init", "--quiet", "--initial-branch", "blead" );
+git_in( $upstream, "init",   "--quiet",    "--initial-branch", "blead" );
+git_in( $upstream, "config", "user.name",  "t" );
+git_in( $upstream, "config", "user.email", "t\@t" );
 my $first = commit_file( "a.c", "one\n" );
 
 my $parent = tempdir;
