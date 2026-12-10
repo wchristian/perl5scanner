@@ -41,7 +41,7 @@ On a Debian host with a 64-bit kernel, as root:
 
 1. Create the chroot with debootstrap (`--variant=minbase`) and install `ca-certificates curl git libcommonmark-perl libpithub-perl libcpanel-json-xs-perl libpath-tiny-perl libfeature-compat-try-perl libstrictures-perl libmu-perl perl-openssl-defaults`.
 2. In the chroot, create the users `p5review` (2101) and `p5post` (2102), and install Claude Code as `p5review` with Anthropic's installer.
-3. Copy this repository to `/opt/perl5scanner` in the chroot, owned by root and not writable by anyone else, because root on the host runs `deploy/run` from there.
+3. Clone this repository to `/opt/perl5scanner` in the chroot as root, so that nobody else can write to it, because root on the host runs `deploy/run` from there. To update, run `git -C /opt/perl5scanner pull` in the chroot while holding `/run/lock/p5review.lock`, so that no pipeline run starts halfway through.
 4. Write `/etc/perl5scanner.json` in the chroot.
 5. Put the Claude Code token (from `claude setup-token`) into `/srv/p5review/claude-token` on the host, mode 600, owned by root. For posting, put a GitHub token into `/home/p5post/.github-token` in the chroot, mode 600, owned by p5post.
 6. Create the document root (`/var/www/p5review`), owned by uid 2102, and add the vhost from [deploy/lighttpd.conf](deploy/lighttpd.conf).
