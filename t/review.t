@@ -160,6 +160,11 @@ subtest "parse_review accepts a well-formed answer" => sub {
       };
 };
 
+subtest "parse_review takes the decoded text Claude Code's output holds" => sub {
+    my ($review) = parse_review( finding_json( "code", "low" ) =~ s/"T"/"a \x{2014} b"/r );
+    is $review->{findings}[0]{text}, "a \x{2014} b";
+};
+
 subtest "parse_review rejects unknown categories" => sub {
     is [ parse_review( finding_json( "x", "high" ) ) ], [ undef, "unknown category" ];
 };

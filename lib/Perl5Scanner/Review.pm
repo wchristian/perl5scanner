@@ -165,7 +165,7 @@ sub parse_review ($text) {
     my ($json) = $text =~ /(\{.*\})/s;
     return ( undef, "no JSON object in the answer" ) if not $json;
     my $data;
-    try { $data = decode_json($json) }
+    try { $data = Cpanel::JSON::XS->new->decode($json) }
     catch ($error) { return ( undef, "answer is not valid JSON: $error" ) }
     return ( undef, "answer is not a JSON object" ) if ref $data ne "HASH";
     for my $key (qw( summary verdict )) {
