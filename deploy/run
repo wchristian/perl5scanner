@@ -20,8 +20,10 @@ run - run the perl5scanner steps inside the chroot, each as its own user
 
 Run as root on the host, every 15 minutes from cron (see F<deploy/cron>). Exits
 at once if the previous run still holds the lock. Mounts what the chroot needs,
-then runs F<bin/fetch>, F<bin/review>, F<bin/render> and F<bin/post>, and
-publishes the pipeline's state with F<bin/status> while it goes. Keep this file
+then runs F<bin/fetch> and F<bin/review> in turns, one review at a time with a
+F<bin/render> after each, so that a pull request opened during a run is
+reviewed next; then F<bin/render> and F<bin/post>. It publishes the pipeline's
+state with F<bin/status> while it goes. Keep this file
 and F</opt/perl5scanner> in the chroot owned by root: root on the host executes
 them.
 
@@ -86,6 +88,12 @@ sub publish_status () {
 }
 
 sub step ( $user, $program, %options ) {
+    my $status = run_step( $user, $program, %options );
+    die "$program failed with exit status $status\n" if $status;
+    return;
+}
+
+sub run_step ( $user, $program, %options ) {
     my ( $uid, $home ) = ( $uid{$user}, home_of( $uid{$user} ) );
     my @command = (
         "chroot",         "--userspec=$uid:$uid", "$root", "/usr/bin/env", "-i",    #
@@ -95,8 +103,7 @@ sub step ( $user, $program, %options ) {
     my $pid = fork // die "can't fork for $program: $!\n";
     exec_with_token( $options{token_on_fd3}, @command ) if not $pid;
     waitpid $pid, 0;
-    die "$program failed with exit status $?\n" if $?;
-    return;
+    return $?;
 }
 
 sub home_of ($uid) {
@@ -124,10 +131,19 @@ sub exec_with_token ( $token_file, @command ) {
 }
 
 sub run_steps () {
-    step( post => "/opt/perl5scanner/bin/fetch" );
-    phase("review");
-    publish_status();
-    step( review => "/opt/perl5scanner/bin/review", token_on_fd3 => $claude_token );
+    while (1) {
+        phase("fetch");
+        step( post => "/opt/perl5scanner/bin/fetch" );
+        phase("review");
+        publish_status();
+        my $status =
+          run_step( review => "/opt/perl5scanner/bin/review", token_on_fd3 => $claude_token );
+        last if $status >> 8 == 2;
+
+        die "bin/review failed with exit status $status\n" if $status;
+        phase("render");
+        step( post => "/opt/perl5scanner/bin/render" );
+    }
     phase("render");
     step( post => "/opt/perl5scanner/bin/render" );
     phase("post");

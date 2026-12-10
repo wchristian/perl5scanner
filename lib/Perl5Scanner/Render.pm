@@ -338,7 +338,7 @@ my $script = <<~'END';
             else if (check.ok) github.push(item("GitHub", `checked ${ago(check.at)}`, `${check.queued} new`));
             else github.push(item("GitHub", `check failed ${ago(check.at)}`, check.error, true));
             if (run.state === "running") {
-                github.push(item("Next check", "after this run"));
+                github.push(item("Next check", "after the current review"));
                 items.push(item("Run", `${run.phase} step`, `started ${ago(run.run_started_at)}`));
             } else {
                 const next = nextTick(Date.now());
