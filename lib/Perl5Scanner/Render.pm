@@ -167,7 +167,7 @@ my $style = <<~'END';
     }
     * { box-sizing: border-box; }
     body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
-    main { max-width: 1100px; margin: 0 auto; padding: 32px 20px 80px; }
+    main { max-width: 1240px; margin: 0 auto; padding: 32px 20px 80px; }
     h1 { font-size: 26px; margin: 0 0 6px; }
     .sub { color: var(--muted); margin: 0 0 20px; }
     a { color: inherit; }
@@ -177,7 +177,9 @@ my $style = <<~'END';
     .intro { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 20px; margin-bottom: 20px; }
     .intro p { margin: 6px 0; }
     .banner { background: var(--banner); border-color: var(--banner-line); }
-    .source { display: flex; gap: 16px; align-items: center; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--test); border-radius: 10px; padding: 12px 20px; margin-bottom: 20px; }
+    .source { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--test); border-radius: 10px; padding: 12px 20px; margin-bottom: 20px; }
+    .source-text { flex: 1 1 420px; }
+    .source-links { flex: none; }
     .source .mark { flex: none; width: 44px; height: 44px; fill: var(--fg); }
     .source p { margin: 6px 0; }
     .button { display: inline-block; margin: 2px 8px 2px 0; padding: 5px 14px; border: 1px solid var(--test); border-radius: 6px; color: var(--test); font-weight: 600; text-decoration: none; }
@@ -192,13 +194,14 @@ my $style = <<~'END';
     table.summary th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; user-select: none; }
     table.summary td.n { text-align: center; font-variant-numeric: tabular-nums; }
     table.summary td.github, table.summary td.who { white-space: nowrap; }
+    table.summary a { text-decoration: none; }
+    table.summary a:hover { text-decoration: underline; }
+    table.summary tbody tr:hover { background: color-mix(in srgb, var(--line) 35%, transparent); }
+    table.summary td .state { margin-left: 0; }
     table.summary th.cat, table.summary td.n:not(.github) { width: 3.4em; padding-left: 2px; padding-right: 2px; text-align: center; }
     table.summary th.cat .tag { margin: 0; }
     .who .name { color: var(--muted); font-size: 13px; }
     .count { display: inline-block; min-width: 1.8em; padding: 0 5px; border-radius: 999px; font-weight: 700; color: var(--card); background: var(--cat); }
-    .state { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); color: var(--muted); }
-    .state.open { color: var(--comment); border-color: var(--comment); }
-    .state.merged { color: var(--doc); border-color: var(--doc); }
     .zero { color: var(--muted); opacity: .5; }
     .pr { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; margin-bottom: 16px; }
     .pr h2 { font-size: 18px; margin: 0 0 4px; }
@@ -209,7 +212,7 @@ my $style = <<~'END';
     .what { margin: 6px 0 10px; }
     .verdict { margin: 10px 0 0; font-weight: 600; }
     ul.findings { list-style: none; padding: 0; margin: 8px 0 0; }
-    ul.findings li { padding: 7px 0 7px 12px; border-left: 3px solid var(--cat, var(--line)); margin: 6px 0; }
+    ul.findings > li { padding: 7px 0 7px 12px; border-left: 3px solid var(--cat, var(--line)); margin: 6px 0; }
     .tag { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; color: var(--cat); }
     .sev, .checked { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; margin-right: 6px; }
     .sev.high { color: var(--high); } .sev.med { color: var(--med); } .sev.low { color: var(--low); }
@@ -220,13 +223,13 @@ my $style = <<~'END';
 $style .= join "", map category_style($_), @category_order;
 
 sub category_style ($category)    #
-{ ".tag.$category, .count.$category, ul.findings li.$category { --cat: var(--$category); }\n" }
+{ ".tag.$category, .count.$category, ul.findings > li.$category { --cat: var(--$category); }\n" }
 
 my $script = <<~'END';
     const controls = document.querySelector("#controls");
     function apply() {
         const shown = new Set([...controls.querySelectorAll("input[data-cat]")].filter(i => i.checked).map(i => i.dataset.cat));
-        const openOnly = document.querySelector("#open-only").checked, hideLow = document.querySelector("#hide-low").checked;
+        const openOnly = document.querySelector("#open-only")?.checked, hideLow = document.querySelector("#hide-low").checked;
         for (const li of document.querySelectorAll("li[data-cat]"))
             li.hidden = !shown.has(li.dataset.cat) || (hideLow && li.dataset.sev === "low");
         for (const el of document.querySelectorAll("[data-state]"))
@@ -303,25 +306,25 @@ sub intro ( $config, @revisions ) {
     </div>
     <div class="source">
     $github_mark
-    <div>
-    <p><strong>Source code, bug reports and questions</strong><br>
+    <p class="source-text"><strong>Source code, bug reports and questions</strong><br>
     The code that fetches, reviews and publishes these reports is public. Problems with a report, ideas
     and requests for help go to its issue tracker.</p>
-    <p><a class="button" href="$code">Source on GitHub</a> <a class="button" href="$code/issues">Report a problem or ask</a></p>
-    </div>
+    <p class="source-links"><a class="button" href="$code">Source on GitHub</a> <a class="button" href="$code/issues">Report a problem or ask</a></p>
     </div>
     END
 }
 
-sub controls () {
+sub controls ($with_open_filter) {
     my $boxes = join "\n",
       map qq(<label><input type="checkbox" data-cat="$_" checked> $categories{$_}</label>),
       @category_order;
+    my $open_filter = $with_open_filter    #
+      ? qq(<label><input type="checkbox" id="open-only"> open pull requests only</label>) : "";
     return <<~"END";
     <div class="controls" id="controls">
     <strong>Show:</strong>
     $boxes
-    <label><input type="checkbox" id="open-only"> open pull requests only</label>
+    $open_filter
     <label><input type="checkbox" id="hide-low"> hide low severity</label>
     </div>
     END
@@ -356,7 +359,7 @@ sub card ( $report, $report_link ) {
     <h2>#$report->{number} ${\ h( $report->{title} ) }<span class="state $state">$state</span></h2>
     <div class="meta">$meta</div>
     <div class="links">${report_html}<a href="${\ h( $report->{url} ) }">pull request on GitHub &#8599;</a>
-    &middot; reviewed $latest->{reviewed_at} with ${\ h( $latest->{written_by} ) }$cost$blead</div>
+    &middot; reviewed ${\ display_time( $latest->{reviewed_at} ) } with ${\ h( $latest->{written_by} ) }$cost$blead</div>
     <p class="what">${\ inline_html( $review->{summary} ) }</p>
     ${\ findings_html( $latest ) }
     $verdict
@@ -390,7 +393,7 @@ sub report_page ( $config, $report ) {
     <p class="sub"><a href="../index.html">&larr; all reports</a></p>
     <h1>LLM review of perl5 pull request #$report->{number}</h1>
     ${\ intro( $config, $report->{revisions}[0] ) }
-    ${\ controls() }
+    ${\ controls(0) }
     ${\ card( $report, 0 ) }
     END
 }
@@ -401,10 +404,10 @@ sub index_page ( $config, @reports ) {
     my $heads = join "", map column_head($_), @category_order;
     return page( "LLM reviews of perl5 pull requests", <<~"END" );
     <h1>LLM reviews of perl5 pull requests</h1>
-    <p class="sub">${\ scalar @reports } pull requests reviewed, updated ${\ now_iso() }.
+    <p class="sub">${\ scalar @reports } pull requests reviewed, updated ${\ display_time( now_iso() ) }.
     Also as <a href="index.json">JSON</a>. Click a column heading to sort.</p>
     ${\ intro( $config, map $_->{revisions}[0], @reports ) }
-    ${\ controls() }
+    ${\ controls(1) }
     <table class="summary">
     <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th>Author</th><th>State</th>$heads</tr></thead>
     <tbody>
@@ -441,6 +444,8 @@ sub table_row ($report) {
       . qq(<td class="who">${\ author_html($report) }</td><td><span class="state $state">$state</span></td>)
       . qq($cells</tr>\n);
 }
+
+sub display_time ($iso) { $iso =~ s/\A(\S{10})T(\d\d:\d\d).*/$1 $2 UTC/r }
 
 sub author_html ($report) {
     my $login = h( $report->{author} // "?" );

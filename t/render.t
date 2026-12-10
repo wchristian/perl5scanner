@@ -106,9 +106,12 @@ subtest "pages and the index" => sub {
     unlike $page, qr/javascript:/,  "LLM output can't add script links";
     like $page, qr/href="https:\/\/u\/2">pull request on GitHub/,
       "the GitHub link says where it goes";
+    unlike $page, qr/id="open-only"/, "a report page has no open-only filter";
+    like $page, qr/reviewed \d{4}-\d\d-\d\d \d\d:\d\d UTC with/, "review times are shown readably";
 
     my $index_html = $out->child("index.html")->slurp_utf8;
-    like $index_html, qr/Old &lt;b&gt;one&lt;\/b&gt;/,            "titles are escaped";
+    like $index_html, qr/id="open-only"/,              "the index has the open-only filter";
+    like $index_html, qr/Old &lt;b&gt;one&lt;\/b&gt;/, "titles are escaped";
     like $index_html, qr/<a href="pr\/1\.html">report page<\/a>/, "the report link says what it is";
     like $index_html, qr{<div class="source">\s*<svg class="mark".*/perl5scanner/issues">Report}s,
       "the source box has the GitHub mark and links the issue tracker";
