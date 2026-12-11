@@ -8,6 +8,7 @@ use Digest::SHA 'sha256_base64';
 use HTML::Entities 'encode_entities';
 use List::Util 'sum0';
 use Path::Tiny 'path';
+use Text::Wrap ();
 use Perl5Scanner::Expiry qw( expiry_items expiry_warnings );
 use Perl5Scanner::Files qw( read_json write_json now_iso );
 use Perl5Scanner::Review '%categories';
@@ -768,8 +769,13 @@ sub impact_cell ($impact) {
     my $value = $impact->{impact};
     return qq(<td class="n zero" data-sort="-1">&middot;</td>) if not defined $value;
     my $class = $value >= 7 ? "n big-impact" : "n";
-    return
-      qq(<td class="$class" data-sort="$value" title="${\ h( $impact->{reason} ) }">$value</td>);
+    my $title = h( tooltip_lines( $impact->{reason} ) ) =~ s/\n/&#10;/gr;
+    return qq(<td class="$class" data-sort="$value" title="$title">$value</td>);
+}
+
+sub tooltip_lines ($text) {
+    local $Text::Wrap::columns = 50;
+    return Text::Wrap::wrap( "", "", $text // "" );
 }
 
 sub display_time ($iso)    #

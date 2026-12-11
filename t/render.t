@@ -90,8 +90,14 @@ subtest "pages and the index" => sub {
         }
     );
     add_review( $dir, 1, "aaa", "2026-12-01T00:00:00Z", $review );
-    write_json( $dir->child(qw( reviews 1 aaa impact.json )),
-        { impact => 8, reason => "Fixes `<b>` for \"everyone\".", attempts => 1 } );
+    write_json(
+        $dir->child(qw( reviews 1 aaa impact.json )),
+        {
+            impact   => 8,
+            reason   => "Fixes `<b>` for \"everyone\", in every program that prints bold text.",
+            attempts => 1
+        }
+    );
     add_review(
         $dir, 2, "ccc",
         "2026-12-03T00:00:00Z",
@@ -125,7 +131,8 @@ subtest "pages and the index" => sub {
     is $index->[1]{counts}{code},                     2;
     is $index->[1]{merge_score}, 188, "the score weighs findings by category and severity";
     is $index->[0]{merge_score}, 17,  "and adds a little for the diff size";
-    is [ $index->[1]->@{qw( impact impact_reason )} ], [ 8, "Fixes `<b>` for \"everyone\"." ],
+    is [ $index->[1]->@{qw( impact impact_reason )} ],
+      [ 8, "Fixes `<b>` for \"everyone\", in every program that prints bold text." ],
       "index.json has the impact rating";
     is $index->[0]{impact}, undef, "or nothing while there is none";
 
@@ -195,12 +202,12 @@ subtest "pages and the index" => sub {
       qr{"st"><span class="state open">open</span></td><td class="n score" data-sort="17">17</td>},
       "the table shows the score after the state";
     like $index_html,
-qr{data-sort="188">188</td><td class="n big-impact" data-sort="8" title="Fixes `&lt;b&gt;` for &quot;everyone&quot;\.">8</td>},
-      "and the impact after the score, with the reason on hover";
+qr{data-sort="188">188</td><td class="n big-impact" data-sort="8" title="Fixes `&lt;b&gt;` for &quot;everyone&quot;, in every program that&#10;prints bold text\.">8</td>},
+      "and the impact after the score, with the reason on hover, wrapped into short lines";
     like $index_html, qr{data-sort="17">17</td><td class="n zero" data-sort="-1">},
       "pull requests without a rating sort below 0";
     like $index_html,
-qr{<p class="impact"><strong>Impact 8/10:</strong> Fixes <code>&lt;b&gt;</code> for &quot;everyone&quot;\.</p>\n<p class="verdict">},
+qr{<p class="impact"><strong>Impact 8/10:</strong> Fixes <code>&lt;b&gt;</code> for &quot;everyone&quot;, in every program that prints bold text\.</p>\n<p class="verdict">},
       "the card shows the impact before the verdict";
     my @scripts = $index_html =~ m{<script>(.*?)</script>}gs;
     is scalar @scripts, 1, "the page has exactly one script";
