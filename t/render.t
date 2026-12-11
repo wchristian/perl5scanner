@@ -119,6 +119,8 @@ subtest "pages and the index" => sub {
       "index.json says when a pull request was opened";
     is [ $index->[1]->@{qw( show_stoppers state )} ], [ 1, "merged" ];
     is $index->[1]{counts}{code},                     2;
+    is $index->[1]{merge_score}, 188, "the score weighs findings by category and severity";
+    is $index->[0]{merge_score}, 17,  "and adds a little for the diff size";
 
     my $page = $out->child(qw( pr 2.html ))->slurp_utf8;
     unlike $page, qr/<script>evil/, "LLM output can't add scripts";
@@ -175,6 +177,9 @@ subtest "pages and the index" => sub {
     like $index_html, qr{<td class="n stop" data-sort="1"><span class="count stopper">1</span>},
       "show stoppers stand out in the table";
     like $index_html, qr{<td class="n zero" data-sort="0">}, "zero counts sort as numbers";
+    like $index_html,
+      qr{"st"><span class="state open">open</span></td><td class="n score" data-sort="17">17</td>},
+      "the table shows the score after the state";
     my @scripts = $index_html =~ m{<script>(.*?)</script>}gs;
     is scalar @scripts, 1, "the page has exactly one script";
     like $index_html, qr/script-src 'sha256-\Q${\ sha256_base64( $scripts[0] ) }\E='/,

@@ -6,6 +6,7 @@ use Exporter 'import';
 use CommonMark;
 use Digest::SHA 'sha256_base64';
 use HTML::Entities 'encode_entities';
+use List::Util 'sum0';
 use Path::Tiny 'path';
 use Perl5Scanner::Expiry qw( expiry_items expiry_warnings );
 use Perl5Scanner::Files qw( read_json write_json now_iso );
@@ -148,10 +149,24 @@ sub index_row ($report) {
         status        => $latest->{status},
         counts        => $latest->{counts},
         show_stoppers => $latest->{counts}{stopper},
+        merge_score   => merge_score($report),
         summary       => $latest->{review}{summary},
         verdict       => $latest->{review}{verdict},
         report        => "pr/$report->{number}.html",
     };
+}
+
+my %finding_weight =
+  ( stopper => 50, code => 10, test => 5, doc => 3, comment => 2, contributor => 1 );
+my %severity_factor = ( high => 3, med => 2, low => 1 );
+
+sub merge_score ($report) {
+    my $latest = $report->{revisions}[0];
+    return undef if $latest->{status} ne "reviewed";
+    my $findings = sum0 map $finding_weight{ $_->{category} } * $severity_factor{ $_->{severity} },
+      $latest->{review}{findings}->@*;
+    my $lines = ( $report->{additions} // 0 ) + ( $report->{deletions} // 0 );
+    return int( $findings + 2 * log( 1 + $lines ) / log(2) + 0.5 );
 }
 
 my $style = <<~'END';
@@ -226,6 +241,7 @@ my $style = <<~'END';
     table.summary tr.beyond { display: none; }
     .more { font: inherit; font-size: 14px; background: var(--card); cursor: pointer; margin: 10px 0 0; }
     .more[hidden] { display: none; }
+    table.summary th.score { text-align: center; }
     table.summary th.cat, table.summary td.n:not(.github) { width: 3.4em; padding-left: 2px; padding-right: 2px; text-align: center; }
     table.summary th.cat .tag { margin: 0; }
     table.summary th[aria-sort] { color: var(--fg); }
@@ -467,6 +483,8 @@ sub intro ( $config, $root, @revisions ) {
     with what Claude Code is allowed to read, on the <a href="${root}prompt.html">prompt page</a>.</p>
     <div class="legend">
     <p><strong>Categories</strong> <span class="legend-grid">$legend</span></p>
+    <p><strong>Score</strong> work left before merging, from the findings and the size of the diff:
+    sort the table by it to see the pull requests closest to mergeable first</p>
     <p><strong>Severity</strong> <span class="sev high">high</span> <span class="sev med">med</span>
     <span class="sev low">low</span><br>how much a finding matters, in the LLM's judgment</p>
     </div>
@@ -605,6 +623,8 @@ sub index_page ( $config, @reports ) {
       sort { ( $b->{created_at} // "" ) cmp( $a->{created_at} // "" ) } @reports;
     my $cards = join "", map card( $_, 1 ), @reports;
     my $heads = join "", map column_head($_), @category_order;
+    my $score_title =
+      "work left before merging, from the findings and the diff size: lower is closer to mergeable";
     return page( "LLM Reviews of Perl5 Pull Requests", <<~"END" );
     <h1>LLM Reviews of Perl5 Pull Requests</h1>
     <p class="sub">${\ scalar @reports } pull requests reviewed, updated ${\ display_time( now_iso() ) }.
@@ -620,7 +640,7 @@ sub index_page ( $config, @reports ) {
     ${\ report_filters(@reports) }
     <div class="table-wrap">
     <table class="summary">
-    <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th class="who">Author</th><th class="opened" aria-sort="descending">Opened</th><th class="st">State</th>$heads</tr></thead>
+    <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th class="who">Author</th><th class="opened" aria-sort="descending">Opened</th><th class="st">State</th><th class="score" data-numeric="1" title="$score_title">Score</th>$heads</tr></thead>
     <tbody>
     $rows</tbody>
     </table>
@@ -691,7 +711,13 @@ sub table_row ($report) {
       . qq(<td class="who">${\ author_html($report) }</td>)
       . qq(<td class="opened" data-sort="${\ h( $report->{created_at} // "" ) }">${\ opened($report) }</td>)
       . qq(<td class="st"><span class="state $state">$state</span></td>)
+      . score_cell( merge_score($report) )
       . qq($cells</tr>\n);
+}
+
+sub score_cell ($score) {
+    return qq(<td class="n zero score" data-sort="999999">&middot;</td>) if not defined $score;
+    return qq(<td class="n score" data-sort="$score">$score</td>);
 }
 
 sub display_time ($iso)    #
