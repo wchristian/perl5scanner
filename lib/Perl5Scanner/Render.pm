@@ -226,8 +226,8 @@ my $style = <<~'END';
     .controls button:hover, .controls select:hover { border-color: currentColor; }
     .controls button[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--bg); }
     .controls button[aria-pressed="mixed"] { background: var(--muted); border-color: var(--muted); color: var(--bg); }
-    .controls button.hide-cat { border-color: var(--cat); color: var(--cat); }
-    .controls button.hide-cat[aria-pressed="true"] { background: var(--cat); color: var(--card); }
+    .controls button.hide-cat { border-color: var(--cat); background: var(--cat); color: var(--card); }
+    .controls button.hide-cat[aria-pressed="true"] { background: var(--card); color: var(--cat); }
     table.summary { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); margin-bottom: 28px; font-size: 14px; }
     table.summary th, table.summary td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
     table.summary th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; user-select: none; }
