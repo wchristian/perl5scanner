@@ -143,7 +143,13 @@ subtest "pages and the index" => sub {
       "sorted by login";
     like $index_html, qr{</table>\n<button type="button" class="button more" id="more" hidden>},
       "a show-more button below the table, which the script shows when rows are cut off";
-    like $index_html, qr/<tr data-author="x" data-state="merged">/, "table rows name their author";
+    like $index_html, qr/<tr data-author="x" data-state="merged" /, "table rows name their author";
+    like $index_html, qr/<tr [^>]*data-cats="stopper code contributor">/,
+      "and the categories they have findings in";
+    like $index_html, qr{Hide pull requests with:</strong>\n<button [^>]*data-hide="stopper"},
+      "buttons hide pull requests by category";
+    like $index_html, qr{data-hide="contributor" aria-pressed="false">.*<table class="summary">}s,
+      "they start off and sit above the table";
     like $index_html, qr/<section class="pr" id="pr2" data-author="y"/, "and so do cards";
     like $index_html, qr{data-cat="test" checked><span class="dot test"></span>},
       "the finding filters have colored dots";
@@ -157,7 +163,7 @@ subtest "pages and the index" => sub {
     like $index_html, qr{<div class="source">\s*<svg class="mark".*/perl5scanner/issues">Report}s,
       "the source box has the GitHub mark and links the issue tracker";
     like $index_html,
-      qr{"merged"><td class="n github"[^>]*><a href="https://u/1">#1&nbsp;&#8599;</a>},
+      qr{data-cats="[^"]*"><td class="n github"[^>]*><a href="https://u/1">#1&nbsp;&#8599;</a>},
       "the first column links the pull request on GitHub";
     like $index_html, qr/written by Claude Opus 5\.5 from/, "the header names the model";
     unlike $index_html, qr/UTC<\/time> with|claude-opus-5-5\)|Claude Code 9|\$0\.50/,

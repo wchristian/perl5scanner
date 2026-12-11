@@ -226,6 +226,8 @@ my $style = <<~'END';
     .controls button:hover, .controls select:hover { border-color: currentColor; }
     .controls button[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--bg); }
     .controls button[aria-pressed="mixed"] { background: var(--muted); border-color: var(--muted); color: var(--bg); }
+    .controls button.hide-cat { border-color: var(--cat); color: var(--cat); }
+    .controls button.hide-cat[aria-pressed="true"] { background: var(--cat); color: var(--card); }
     table.summary { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); margin-bottom: 28px; font-size: 14px; }
     table.summary th, table.summary td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
     table.summary th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; user-select: none; }
@@ -281,8 +283,8 @@ my $style = <<~'END';
 $style .= join "", map category_style($_), @category_order;
 
 sub category_style ($category) {
-    return ".tag.$category, .count.$category, .dot.$category, ul.findings > li.$category"
-      . " { --cat: var(--$category); }\n";
+    return ".tag.$category, .count.$category, .dot.$category, .hide-cat.$category,"
+      . " ul.findings > li.$category { --cat: var(--$category); }\n";
 }
 
 my $script = <<~'END';
@@ -293,10 +295,12 @@ my $script = <<~'END';
             toggle.setAttribute("aria-pressed", shown.size === boxes.length ? "true" : shown.size ? "mixed" : "false");
         const openOnly = document.querySelector("#open-only")?.checked;
         const author = document.querySelector("#author")?.value;
+        const hiddenCats = [...document.querySelectorAll("button[data-hide][aria-pressed=true]")].map(b => b.dataset.hide);
         for (const li of document.querySelectorAll("li[data-cat]"))
             li.hidden = !shown.has(li.dataset.cat);
         for (const el of document.querySelectorAll("[data-state]"))
-            el.hidden = (openOnly && el.dataset.state !== "open") || (author && el.dataset.author !== author);
+            el.hidden = (openOnly && el.dataset.state !== "open") || (author && el.dataset.author !== author)
+                || !!el.dataset.cats?.split(" ").some(cat => hiddenCats.includes(cat));
         limitRows();
         for (const card of document.querySelectorAll("section.pr")) {
             const note = card.querySelector(".all-hidden");
@@ -305,6 +309,11 @@ my $script = <<~'END';
     }
     document.addEventListener("change", apply);
     document.addEventListener("click", event => {
+        const hide = event.target.closest("button[data-hide]");
+        if (hide) {
+            hide.setAttribute("aria-pressed", hide.getAttribute("aria-pressed") === "true" ? "false" : "true");
+            return apply();
+        }
         const toggle = event.target.closest("button[data-all]");
         if (!toggle) return;
         const on = toggle.getAttribute("aria-pressed") !== "true";
@@ -538,7 +547,16 @@ sub report_filters (@reports) {
     </select>
     $open_only
     </div>
+    <div class="controls">
+    <strong>Hide pull requests with:</strong>
+    ${\ join "\n", map hide_button($_), @category_order }
+    </div>
     END
+}
+
+sub hide_button ($category) {
+    return qq(<button type="button" class="hide-cat $category" data-hide="$category")
+      . qq( aria-pressed="false">$categories{$category}</button>);
 }
 
 sub author_option ( $login, $name, $count ) {
@@ -702,10 +720,12 @@ sub table_row ($report) {
     my $counts = $report->{revisions}[0]{counts};
     my $state  = h( $report->{state} );
     my $author = h( $report->{author} // "" );
-    my $cells  = join "", map count_cell( $_, $counts->{$_} ), @category_order;
+    my $cells  = join "",  map count_cell( $_, $counts->{$_} ), @category_order;
+    my $found  = join " ", grep $counts->{$_}, @category_order;
     my $number = $report->{number};
     return
-        qq(<tr data-author="$author" data-state="$state"><td class="n github" data-sort="$number">)
+        qq(<tr data-author="$author" data-state="$state" data-cats="$found">)
+      . qq(<td class="n github" data-sort="$number">)
       . qq(<a href="${\ h( $report->{url} ) }">#$number&nbsp;&#8599;</a></td>)
       . qq(<td><a href="pr/$number.html">${\ h( $report->{title} ) }</a></td>)
       . qq(<td class="who">${\ author_html($report) }</td>)
