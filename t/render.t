@@ -170,6 +170,11 @@ subtest "pages and the index" => sub {
       "the finding filters are category buttons, like the table's";
     like $index_html, qr{<button type="button" data-all aria-pressed="true"[^>]*>all</button>},
       "one toggle turns all finding filters on or off";
+    like $index_html,
+      qr{<b>2</b>pull requests reviewed</span><span><b>1</b>of them still open</span>},
+      "a row of key figures sits under the title";
+    like $index_html, qr{<noscript><style>\.controls \{ display: none; \}},
+      "filters that need a script hide without one";
     like $index_html, qr/<section class="pipeline" id="pipeline">/,
       "the index has the pipeline panel";
     like $index_html, qr/connect-src 'self'/,          "the panel may load pipeline.json";

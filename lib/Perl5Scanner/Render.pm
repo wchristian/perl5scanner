@@ -197,7 +197,7 @@ my $style = <<~'END';
         --tint-good: oklch(0.30 0.035 150); --tint-bad: oklch(0.30 0.035 25); }
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+    body { margin: 0; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
     main { max-width: 1240px; margin: 0 auto; padding: 32px 20px 80px; }
     h1 { font-size: 26px; margin: 0 0 6px; }
     .sub { color: var(--muted); margin: 0 0 20px; }
@@ -245,9 +245,10 @@ my $style = <<~'END';
     .controls button[aria-pressed="mixed"] { background: var(--muted); border-color: var(--muted); color: var(--bg); }
     .controls button.hide-cat { border-color: var(--cat); background: var(--cat); color: var(--card); }
     .controls button.hide-cat[aria-pressed="true"] { background: var(--card); color: var(--cat); }
-    table.summary { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); margin-bottom: 28px; font-size: 14px; }
+    table.summary { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); margin-bottom: 28px; font-size: 15px; font-variant-numeric: tabular-nums; }
     table.summary th, table.summary td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
-    table.summary th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; user-select: none; }
+    table.summary th { font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; }
+    table.summary thead th { position: sticky; top: 0; z-index: 1; background: var(--card); box-shadow: 0 1px 0 var(--line); }
     table.summary td.n { text-align: center; font-variant-numeric: tabular-nums; }
     table.summary td.github, table.summary td.who, table.summary td.opened { white-space: nowrap; }
     table.summary td.opened { color: var(--muted); font-size: 13px; }
@@ -255,7 +256,9 @@ my $style = <<~'END';
     table.summary a:hover { text-decoration: underline; }
     table.summary tbody tr:hover { background: color-mix(in srgb, var(--line) 35%, transparent); }
     table.summary td .state { margin-left: 0; }
-    .table-wrap { overflow-x: auto; margin-bottom: 28px; }
+    .table-wrap { margin-bottom: 28px; }
+    .stats { display: flex; flex-wrap: wrap; gap: 6px 36px; margin: 6px 0 20px; max-width: none; color: var(--muted); font-size: 14px; }
+    .stats b { display: block; color: var(--fg); font-size: 28px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
     .table-wrap table.summary { margin-bottom: 0; }
     table.summary tr.beyond { display: none; }
     .more { font: inherit; font-size: 14px; background: var(--card); cursor: pointer; margin: 10px 0 0; }
@@ -266,7 +269,7 @@ my $style = <<~'END';
     table.summary td .of { color: var(--muted); font-weight: 400; font-size: 11px; }
     .impact { margin: 0 0 10px; }
     table.summary th.cat, table.summary td.n:not(.github) { width: 3.4em; padding-left: 2px; padding-right: 2px; text-align: center; }
-    table.summary th.cat .tag { margin: 0; }
+    table.summary th.cat .tag { margin: 0; text-transform: none; letter-spacing: 0; font-size: 13px; }
     table.summary th[aria-sort] { color: var(--fg); }
     table.summary th[aria-sort="ascending"]::after { content: " \25B2"; font-size: 9px; }
     table.summary th[aria-sort="descending"]::after { content: " \25BC"; font-size: 9px; }
@@ -287,13 +290,14 @@ my $style = <<~'END';
     .sev { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; margin-right: 6px; }
     .sev.high { color: var(--high); } .sev.med { color: var(--med); } .sev.low { color: var(--low); }
     .intro .sev { margin-right: 0; }
-    .legend p { margin: 0 0 10px; break-inside: avoid; }
+    main .legend p { margin: 0 0 10px; break-inside: avoid; text-align: left; }
     .legend strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
     .legend-grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; justify-items: start; gap: 4px 8px; }
     .legend-grid .tag { margin: 0; white-space: nowrap; padding: 1px 8px; border-radius: 999px; color: var(--card); background: var(--cat); }
     .clean { color: var(--muted); font-style: italic; margin: 6px 0 0; }
     footer { color: var(--muted); font-size: 13px; margin-top: 32px; }
     @media (max-width: 1000px) { .intro.banner { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 1100px) { .table-wrap { overflow-x: auto; } }
     @media (max-width: 760px) {
       .legend { columns: 1; }
       main { padding: 20px 12px 60px; }
@@ -479,6 +483,7 @@ sub page ( $title, $body ) {
     <meta name="robots" content="noindex">
     <title>${\ h($title) }</title>
     <style>$style</style>
+    <noscript><style>.controls { display: none; } table.summary th { cursor: auto; }</style></noscript>
     </head>
     <body>
     <main>
@@ -681,12 +686,12 @@ sub index_page ( $config, @reports ) {
       map "$_->[0]: $_->[1]", @impact_scale;
     return page( "LLM Reviews of Perl5 Pull Requests", <<~"END" );
     <h1>LLM Reviews of Perl5 Pull Requests</h1>
-    <p class="sub">${\ scalar @reports } pull requests reviewed, updated ${\ display_time( now_iso() ) }.
-    Also as <a href="index.json">JSON</a>.</p>
+    <p class="sub">Updated ${\ display_time( now_iso() ) }. Also as <a href="index.json">JSON</a>.</p>
+    ${\ stats_html(@reports) }
     <section class="pipeline" id="pipeline">
     <h2>Pipeline</h2>
     <div class="pipeline-columns">
-    <ul class="github"><li>Loading the status from <a href="pipeline.json">pipeline.json</a>&hellip;</li></ul>
+    <ul class="github"><li>Live status in <a href="pipeline.json">pipeline.json</a></li></ul>
     <ul class="work"></ul>
     </div>
     </section>
@@ -705,6 +710,23 @@ sub index_page ( $config, @reports ) {
     <footer>Generated by perl5scanner with Claude Code. Findings are review notes, not verified bugs.</footer>
     END
 }
+
+sub stats_html (@reports) {
+    my @open   = grep $_->{state} eq "open", @reports;
+    my @scores = sort { $a <=> $b } grep defined, map merge_score($_), @reports;
+    my @stats  = (
+        [ scalar @reports                                => "pull requests reviewed" ],
+        [ scalar @open                                   => "of them still open" ],
+        [ scalar( grep has_stopper($_), @open )          => "open ones with a show stopper" ],
+        [ scalar( grep high_impact($_), @open )          => "open ones with impact 5 or more" ],
+        [ @scores ? $scores[ $#scores / 2 ] : "&middot;" => "median score" ],
+    );
+    return qq(<p class="stats">)    #
+      . join( "", map "<span><b>$_->[0]</b>$_->[1]</span>", @stats ) . "</p>";
+}
+
+sub has_stopper ($report) { $report->{revisions}[0]{counts}{stopper} }
+sub high_impact ($report) { ( $report->{revisions}[0]{impact}{impact} // 0 ) >= 5 }
 
 sub prompt_page ($config) {
     my $prompt   = markdown_html( path( $config->{prompt} )->slurp_utf8 );
