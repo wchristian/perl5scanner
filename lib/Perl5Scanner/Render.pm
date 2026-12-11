@@ -38,6 +38,16 @@ site only.
 
 my @category_order = qw( stopper code test doc comment contributor );
 
+# The bands of impact-prompt.md, in its words but shorter
+my @impact_scale = (
+    [ "0"          => "nobody would notice" ],
+    [ "1&ndash;2"  => "only people who build or develop perl, or a very rare case" ],
+    [ "3&ndash;4"  => "some users, in a narrow area" ],
+    [ "5&ndash;6"  => "many users of one feature or platform" ],
+    [ "7&ndash;8"  => "a large part of Perl users" ],
+    [ "9&ndash;10" => "almost every Perl user" ],
+);
+
 sub markdown_html ($markdown) { CommonMark->markdown_to_html($markdown) }
 
 sub inline_html ($markdown) {
@@ -249,6 +259,9 @@ my $style = <<~'END';
     .more[hidden] { display: none; }
     table.summary th.score { text-align: center; }
     table.summary td.big-impact { font-weight: 700; }
+    table.summary td .of { color: var(--muted); font-weight: 400; font-size: 11px; }
+    .scale { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; }
+    .scale b { text-align: right; font-variant-numeric: tabular-nums; }
     .impact { margin: 0 0 10px; }
     table.summary th.cat, table.summary td.n:not(.github) { width: 3.4em; padding-left: 2px; padding-right: 2px; text-align: center; }
     table.summary th.cat .tag { margin: 0; }
@@ -504,8 +517,8 @@ sub intro ( $config, $root, @revisions ) {
     <p><strong>Categories</strong> <span class="legend-grid">$legend</span></p>
     <p><strong>Score</strong> work left before merging, from the findings and the size of the diff:
     sort the table by it to see the pull requests closest to mergeable first</p>
-    <p><strong>Impact</strong> how much people who use Perl would care about the change, from 0 to 10,
-    in the LLM's judgment</p>
+    <p><strong>Impact</strong> how much people who use Perl would care about the change, in the LLM's
+    judgment, from 0 to 10:<span class="scale">${\ impact_scale_html() }</span></p>
     <p><strong>Severity</strong> <span class="sev high">high</span> <span class="sev med">med</span>
     <span class="sev low">low</span><br>how much a finding matters, in the LLM's judgment</p>
     </div>
@@ -519,6 +532,8 @@ sub intro ( $config, $root, @revisions ) {
     </div>
     END
 }
+
+sub impact_scale_html () { join "", map "<b>$_->[0]</b><span>$_->[1]</span>", @impact_scale }
 
 sub legend_entry ($category) { qq(<span class="tag $category">$categories{$category}</span>) }
 
@@ -617,7 +632,7 @@ sub card ( $report, $report_link ) {
 sub impact_html ($impact) {
     return "" if not defined $impact->{impact};
     return
-        qq(<p class="impact"><strong>Impact $impact->{impact}/10:</strong> )
+qq(<p class="impact"><strong>Impact $impact->{impact}/10, ${\ impact_band( $impact->{impact} ) }:</strong> )
       . inline_html( $impact->{reason} )
       . "</p>\n";
 }
@@ -658,7 +673,8 @@ sub index_page ( $config, @reports ) {
     my $heads = join "", map column_head($_), @category_order;
     my $score_title =
       "work left before merging, from the findings and the diff size: lower is closer to mergeable";
-    my $impact_title = "how much people who use Perl would care, from 0 to 10";
+    my $impact_title = join "&#10;", "how much people who use Perl would care, from 0 to 10:",
+      map "$_->[0]: $_->[1]", @impact_scale;
     return page( "LLM Reviews of Perl5 Pull Requests", <<~"END" );
     <h1>LLM Reviews of Perl5 Pull Requests</h1>
     <p class="sub">${\ scalar @reports } pull requests reviewed, updated ${\ display_time( now_iso() ) }.
@@ -769,8 +785,15 @@ sub impact_cell ($impact) {
     my $value = $impact->{impact};
     return qq(<td class="n zero" data-sort="-1">&middot;</td>) if not defined $value;
     my $class = $value >= 7 ? "n big-impact" : "n";
-    my $title = h( tooltip_lines( $impact->{reason} ) ) =~ s/\n/&#10;/gr;
-    return qq(<td class="$class" data-sort="$value" title="$title">$value</td>);
+    my $title = "$value/10: ${\ impact_band($value) }&#10;&#10;"
+      . ( h( tooltip_lines( $impact->{reason} ) ) =~ s/\n/&#10;/gr );
+    return
+qq(<td class="$class" data-sort="$value" title="$title">$value<span class="of">/10</span></td>);
+}
+
+sub impact_band ($value) {
+    my ($band) = grep $value <= ( $_->[0] =~ /(\d+)\z/ )[0], @impact_scale;
+    return $band->[1];
 }
 
 sub tooltip_lines ($text) {
