@@ -270,7 +270,7 @@ my $style = <<~'END';
     .legend strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
     .legend-grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; justify-items: start; gap: 4px 8px; }
     .legend-grid .tag { margin: 0; white-space: nowrap; padding: 1px 8px; border-radius: 999px; color: var(--card); background: var(--cat); }
-    .dot { display: inline-block; width: 1em; height: 1em; border-radius: 50%; background: var(--cat); vertical-align: -2px; }    .clean { color: var(--muted); font-style: italic; margin: 6px 0 0; }
+    .clean { color: var(--muted); font-style: italic; margin: 6px 0 0; }
     footer { color: var(--muted); font-size: 13px; margin-top: 32px; }
     @media (max-width: 760px) {
       main { padding: 20px 12px 60px; }
@@ -283,14 +283,14 @@ my $style = <<~'END';
 $style .= join "", map category_style($_), @category_order;
 
 sub category_style ($category) {
-    return ".tag.$category, .count.$category, .dot.$category, .hide-cat.$category,"
+    return ".tag.$category, .count.$category, .hide-cat.$category,"
       . " ul.findings > li.$category { --cat: var(--$category); }\n";
 }
 
 my $script = <<~'END';
     function apply() {
-        const boxes = [...document.querySelectorAll("input[data-cat]")];
-        const shown = new Set(boxes.filter(i => i.checked).map(i => i.dataset.cat));
+        const boxes = [...document.querySelectorAll("button[data-cat]")];
+        const shown = new Set(boxes.filter(b => b.getAttribute("aria-pressed") !== "true").map(b => b.dataset.cat));
         for (const toggle of document.querySelectorAll("button[data-all]"))
             toggle.setAttribute("aria-pressed", shown.size === boxes.length ? "true" : shown.size ? "mixed" : "false");
         const openOnly = document.querySelector("#open-only")?.checked;
@@ -309,7 +309,7 @@ my $script = <<~'END';
     }
     document.addEventListener("change", apply);
     document.addEventListener("click", event => {
-        const hide = event.target.closest("button[data-hide]");
+        const hide = event.target.closest("button.hide-cat");
         if (hide) {
             hide.setAttribute("aria-pressed", hide.getAttribute("aria-pressed") === "true" ? "false" : "true");
             return apply();
@@ -317,7 +317,8 @@ my $script = <<~'END';
         const toggle = event.target.closest("button[data-all]");
         if (!toggle) return;
         const on = toggle.getAttribute("aria-pressed") !== "true";
-        for (const input of document.querySelectorAll("input[data-cat]")) input.checked = on;
+        for (const button of document.querySelectorAll("button[data-cat]"))
+            button.setAttribute("aria-pressed", on ? "false" : "true");
         apply();
     });
     const table = document.querySelector("table.summary");
@@ -511,7 +512,7 @@ sub intro ( $config, $root, @revisions ) {
 sub legend_entry ($category) { qq(<span class="tag $category">$categories{$category}</span>) }
 
 sub finding_filters {
-    my $boxes = join "\n", map filter_box($_), @category_order;
+    my $boxes = join "\n", map category_button( cat => $_ ), @category_order;
     return <<~"END";
     <div class="controls">
     <strong>Show findings:</strong>
@@ -521,9 +522,9 @@ sub finding_filters {
     END
 }
 
-sub filter_box ($category) {
-    return qq(<label><input type="checkbox" data-cat="$category" checked>)
-      . qq(<span class="dot $category"></span>$categories{$category}</label>);
+sub category_button ( $attribute, $category ) {
+    return qq(<button type="button" class="hide-cat $category" data-$attribute="$category")
+      . qq( aria-pressed="false">$categories{$category}</button>);
 }
 
 sub report_filters (@reports) {
@@ -549,14 +550,9 @@ sub report_filters (@reports) {
     </div>
     <div class="controls">
     <strong>Pull requests with:</strong>
-    ${\ join "\n", map hide_button($_), @category_order }
+    ${\ join "\n", map category_button( hide => $_ ), @category_order }
     </div>
     END
-}
-
-sub hide_button ($category) {
-    return qq(<button type="button" class="hide-cat $category" data-hide="$category")
-      . qq( aria-pressed="false">$categories{$category}</button>);
 }
 
 sub author_option ( $login, $name, $count ) {

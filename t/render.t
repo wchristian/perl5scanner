@@ -151,8 +151,9 @@ subtest "pages and the index" => sub {
     like $index_html, qr{data-hide="contributor" aria-pressed="false">.*<table class="summary">}s,
       "they start off and sit above the table";
     like $index_html, qr/<section class="pr" id="pr2" data-author="y"/, "and so do cards";
-    like $index_html, qr{data-cat="test" checked><span class="dot test"></span>},
-      "the finding filters have colored dots";
+    like $index_html,
+      qr{<button type="button" class="hide-cat test" data-cat="test" aria-pressed="false">},
+      "the finding filters are category buttons, like the table's";
     like $index_html, qr{<button type="button" data-all aria-pressed="true"[^>]*>all</button>},
       "one toggle turns all finding filters on or off";
     like $index_html, qr/<section class="pipeline" id="pipeline">/,
