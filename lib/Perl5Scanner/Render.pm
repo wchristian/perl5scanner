@@ -265,7 +265,10 @@ my $style = <<~'END';
     .more[hidden] { display: none; }
     table.summary th.score { text-align: center; }
     table.summary td.big-impact { font-weight: 700; }
+    table.summary td.faded { color: color-mix(in oklab, var(--fg) var(--ink), var(--muted)); }
+    table.summary td.close { font-weight: 700; }
     table.summary td.tinted { background: color-mix(in oklab, var(--tint-bad) var(--badness), var(--tint-good)); }
+    table.summary td.faded { background: color-mix(in oklab, var(--tint-good) var(--strength), var(--card)); }
     table.summary td .of { color: var(--muted); font-weight: 400; font-size: 11px; }
     .impact { margin: 0 0 14px; }
     table.summary th.cat, table.summary td.n:not(.github) { width: 3.4em; padding-left: 2px; padding-right: 2px; text-align: center; }
@@ -805,19 +808,26 @@ sub table_row ($report) {
 sub score_cell ($score) {
     return qq(<td class="n zero score" data-sort="999999">&middot;</td>) if not defined $score;
     my $badness = ( log( max( 16, $score ) ) / log(2) - 4 ) / 5;
-    return qq(<td class="n score tinted" data-sort="$score"${\ tint($badness) }>$score</td>);
+    my $class   = $score < 32 ? "n score tinted close" : "n score tinted";
+    return qq(<td class="$class" data-sort="$score")    #
+      . share_style( badness => $badness ) . qq(>$score</td>);
 }
 
-sub tint ($badness) { sprintf qq{ style="--badness: %d%%"}, 100 * min( 1, max( 0, $badness ) ) }
+sub share_style (%shares) {
+    my @properties = map sprintf( "--%s: %d%%", $_, 100 * min( 1, max( 0, $shares{$_} ) ) ),
+      sort keys %shares;
+    return qq{ style="${\ join "; ", @properties }"};
+}
 
 sub impact_cell ($impact) {
     my $value = $impact->{impact};
     return qq(<td class="n zero" data-sort="-1">&middot;</td>) if not defined $value;
-    my $class = $value >= 7 ? "n tinted big-impact" : "n tinted";
+    my $class = $value >= 7 ? "n faded big-impact" : "n faded";
     my $title = "$value/10: ${\ impact_band($value) }&#10;&#10;"
       . ( h( tooltip_lines( $impact->{reason} ) ) =~ s/\n/&#10;/gr );
-    return qq(<td class="$class" data-sort="$value" title="$title"${\ tint( 1 - $value / 8 ) }>)
-      . qq($value<span class="of">/10</span></td>);
+    return qq(<td class="$class" data-sort="$value" title="$title")    #
+      . share_style( strength => ( $value / 8 )**2, ink => $value / 5 )
+      . qq(>$value<span class="of">/10</span></td>);
 }
 
 sub impact_band ($value) {

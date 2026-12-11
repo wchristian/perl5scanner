@@ -205,10 +205,10 @@ subtest "pages and the index" => sub {
       "show stoppers stand out in the table";
     like $index_html, qr{<td class="n zero" data-sort="0">}, "zero counts sort as numbers";
     like $index_html,
-      qr{open</span></td><td class="n score tinted" data-sort="17" style="--badness: 1%">17</td>},
-      "the table shows the score after the state, tinted green while it is low";
+      qr{</span></td><td class="n score tinted close" data-sort="17" style="--badness: 1%">17</td>},
+      "the table shows the score after the state, green and bold while it is low";
     like $index_html,
-qr{data-sort="188" style="--badness: 71%">188</td><td class="n tinted big-impact" data-sort="8" title="8/10: a large part of Perl users&#10;&#10;Fixes `&lt;b&gt;` for &quot;everyone&quot;, in every program that&#10;prints bold text\." style="--badness: 0%">8<span class="of">/10</span></td>},
+qr{data-sort="188" style="--badness: 71%">188</td><td class="n faded big-impact" data-sort="8" title="8/10: a large part of Perl users&#10;&#10;Fixes `&lt;b&gt;` for &quot;everyone&quot;, in every program that&#10;prints bold text\." style="--ink: 100%; --strength: 100%">8<span class="of">/10</span></td>},
 "and the impact out of 10 after the score, with its band and the reason in short lines on hover";
     like $index_html, qr{from 0 \(nobody would notice\) to 10 \(almost every Perl user\)</p>},
       "the legend names both ends of the scale";
