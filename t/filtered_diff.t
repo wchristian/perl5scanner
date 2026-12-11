@@ -47,8 +47,9 @@ my $head = commit_files(
 git_in( $upstream, "checkout", "--quiet", "blead" );
 my $base = commit_files( "blead moves on", "b.c" => "two\n" );
 
-my $config = {
-    pr_repo_dir     => tempdir->child("perl5-prs.git")->stringify,
+my $clone_parent = tempdir;
+my $config       = {
+    pr_repo_dir     => $clone_parent->child("perl5-prs.git")->stringify,
     checkout_url    => "file://$upstream",
     checkout_branch => "blead",
 };
