@@ -9,8 +9,8 @@ use Path::Tiny 'path';
 use POSIX ();
 use Perl5Scanner::Files qw( read_json write_json now_iso today );
 
-our @EXPORT_OK =
-  qw( pending_reviews reviews_started_today review_entry pr_markdown parse_review %categories );
+our @EXPORT_OK = qw( pending_reviews reviews_started_today review_entry pr_markdown parse_review
+  fill_prompt json_answer run_in_dir main_model %categories );
 
 =head1 NAME
 
@@ -109,8 +109,15 @@ sub review_entry ( $config, $pending ) {
     $queue_dir->child("pr.diff")->copy( $dir->child("pr.diff") );
     my $output = $dir->child("claude.json");
     my $exit   = run_in_dir(
-        $dir, $output, "timeout", $config->{review_timeout}, "claude", "-p",
-        prompt( $config, $blead ),
+        $dir, $output,
+        "timeout",
+        $config->{review_timeout},
+        "claude", "-p",
+        fill_prompt(
+            $config->{prompt},
+            checkout_dir => $config->{checkout_dir},
+            blead_sha    => $blead->{sha} // "unknown"
+        ),
         "--model"         => $config->{model},
         "--output-format" => "json",
         "--settings"      => $config->{claude_settings},
@@ -133,11 +140,8 @@ sub too_large_review ( $config, $pull ) {
     };
 }
 
-sub prompt ( $config, $blead ) {
-    my %values =
-      ( checkout_dir => $config->{checkout_dir}, blead_sha => $blead->{sha} // "unknown" );
-    return path( $config->{prompt} )->slurp_utf8 =~ s/\{\{(\w+)\}\}/$values{$1} \/\/ ""/ger;
-}
+sub fill_prompt ( $file, %values )    #
+{ path($file)->slurp_utf8 =~ s/\{\{(\w+)\}\}/$values{$1} \/\/ ""/ger }
 
 sub record_result ( $dir, $meta, $exit, $output ) {
     my $result = {};
@@ -170,12 +174,8 @@ undef and an error message.
 =cut
 
 sub parse_review ($text) {
-    my ($json) = $text =~ /(\{.*\})/s;
-    return ( undef, "no JSON object in the answer" ) if not $json;
-    my $data;
-    try { $data = Cpanel::JSON::XS->new->decode($json) }
-    catch ($error) { return ( undef, "answer is not valid JSON: $error" ) }
-    return ( undef, "answer is not a JSON object" ) if ref $data ne "HASH";
+    my ( $data, $error ) = json_answer($text);
+    return ( undef, $error ) if $error;
     for my $key (qw( summary verdict )) {
         return ( undef, "$key is not a string" ) if ref( $data->{$key} // [] );
     }
@@ -196,6 +196,25 @@ sub parse_review ($text) {
           };
     }
     return { summary => $data->{summary}, verdict => $data->{verdict}, findings => \@findings };
+}
+
+=head2 json_answer
+
+    my ( $data, $error ) = json_answer($text);
+
+Takes the JSON object out of Claude's answer, even if it is wrapped in a code
+fence, and decodes it. Returns the object, or undef and an error message.
+
+=cut
+
+sub json_answer ($text) {
+    my ($json) = $text =~ /(\{.*\})/s;
+    return ( undef, "no JSON object in the answer" ) if not $json;
+    my $data;
+    try { $data = Cpanel::JSON::XS->new->decode($json) }
+    catch ($error) { return ( undef, "answer is not valid JSON: $error" ) }
+    return ( undef, "answer is not a JSON object" ) if ref $data ne "HASH";
+    return $data;
 }
 
 sub claude_code_version () {

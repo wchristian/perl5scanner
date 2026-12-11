@@ -111,6 +111,7 @@ sub revision ($dir) {
         cost_usd    => $meta->{cost_usd},
         blead_sha   => $meta->{blead_sha},
         review      => $review,
+        impact      => { read_json( $dir->child("impact.json"), {} )->%{qw( impact reason )} },
         counts      => count_findings($review),
     };
 }
@@ -150,6 +151,8 @@ sub index_row ($report) {
         counts        => $latest->{counts},
         show_stoppers => $latest->{counts}{stopper},
         merge_score   => merge_score($report),
+        impact        => $latest->{impact}{impact},
+        impact_reason => $latest->{impact}{reason},
         summary       => $latest->{review}{summary},
         verdict       => $latest->{review}{verdict},
         report        => "pr/$report->{number}.html",
@@ -244,6 +247,8 @@ my $style = <<~'END';
     .more { font: inherit; font-size: 14px; background: var(--card); cursor: pointer; margin: 10px 0 0; }
     .more[hidden] { display: none; }
     table.summary th.score { text-align: center; }
+    table.summary td.big-impact { font-weight: 700; }
+    .impact { margin: 0 0 10px; }
     table.summary th.cat, table.summary td.n:not(.github) { width: 3.4em; padding-left: 2px; padding-right: 2px; text-align: center; }
     table.summary th.cat .tag { margin: 0; }
     table.summary th[aria-sort] { color: var(--fg); }
@@ -397,7 +402,7 @@ my $script = <<~'END';
             }
             for (const review of status.reviews_running) {
                 const eta = review.eta ? new Date(review.eta) : null, late = eta && eta < Date.now();
-                items.push(item("Reviewing", titled(`#${review.number} ${review.title ?? ""}`, review.title ?? ""),
+                items.push(item(review.kind === "impact" ? "Rating impact" : "Reviewing", titled(`#${review.number} ${review.title ?? ""}`, review.title ?? ""),
                     !eta ? `started ${ago(review.started_at)}`
                     : late ? `${span(Date.now() - new Date(review.started_at))}, usually ${span(typical)}`
                     : `about ${span(eta - Date.now())} left`));
@@ -408,6 +413,8 @@ my $script = <<~'END';
                     [left < status.waiting ? `${left} within today's limit` : "",
                      status.typical_review_seconds && run.state === "running" && left
                         ? `done around ${clock(new Date(Date.now() + left * typical))}` : ""].filter(Boolean).join(", ")));
+            if (status.unrated)
+                items.push(item("Impact", `${status.unrated} to rate`, "after the reviews"));
             if (status.last_review)
                 items.push(item("Last review", `#${status.last_review.number}`, ago(status.last_review.reviewed_at)));
             pipeline.querySelector("ul.github").replaceChildren(...github);
@@ -489,12 +496,15 @@ sub intro ( $config, $root, @revisions ) {
     <p>These reports are written by ${\ h( $writers || "an LLM" ) } from each pull request's description, commits,
     discussion and diff, with read access to a checkout of blead. They may be wrong, and nothing in them is
     a requirement of the Perl project: use them or ignore them as you see fit.</p>
-    <p><strong>Prompt:</strong> every review is written from the same prompt. It is shown in full, together
-    with what Claude Code is allowed to read, on the <a href="${root}prompt.html">prompt page</a>.</p>
+    <p><strong>Prompt:</strong> every review is written from the same prompt, and every impact rating from
+    a second one. They are shown in full, together with what Claude Code is allowed to read, on the
+    <a href="${root}prompt.html">prompt page</a>.</p>
     <div class="legend">
     <p><strong>Categories</strong> <span class="legend-grid">$legend</span></p>
     <p><strong>Score</strong> work left before merging, from the findings and the size of the diff:
     sort the table by it to see the pull requests closest to mergeable first</p>
+    <p><strong>Impact</strong> how much people who use Perl would care about the change, from 0 to 10,
+    in the LLM's judgment</p>
     <p><strong>Severity</strong> <span class="sev high">high</span> <span class="sev med">med</span>
     <span class="sev low">low</span><br>how much a finding matters, in the LLM's judgment</p>
     </div>
@@ -597,10 +607,18 @@ sub card ( $report, $report_link ) {
     <div class="links">${report_html}<a href="${\ h( $report->{url} ) }">pull request on GitHub &#8599;</a>
     &middot; reviewed ${\ display_time( $latest->{reviewed_at} ) }$blead$without</div>
     <p class="what">${\ inline_html( $review->{summary} ) }</p>
-    $verdict
+    ${\ impact_html( $latest->{impact} ) }$verdict
     ${\ findings_html( $latest ) }
     </section>
     END
+}
+
+sub impact_html ($impact) {
+    return "" if not defined $impact->{impact};
+    return
+        qq(<p class="impact"><strong>Impact $impact->{impact}/10:</strong> )
+      . inline_html( $impact->{reason} )
+      . "</p>\n";
 }
 
 sub findings_html ($revision) {
@@ -639,6 +657,7 @@ sub index_page ( $config, @reports ) {
     my $heads = join "", map column_head($_), @category_order;
     my $score_title =
       "work left before merging, from the findings and the diff size: lower is closer to mergeable";
+    my $impact_title = "how much people who use Perl would care, from 0 to 10";
     return page( "LLM Reviews of Perl5 Pull Requests", <<~"END" );
     <h1>LLM Reviews of Perl5 Pull Requests</h1>
     <p class="sub">${\ scalar @reports } pull requests reviewed, updated ${\ display_time( now_iso() ) }.
@@ -654,7 +673,7 @@ sub index_page ( $config, @reports ) {
     ${\ report_filters(@reports) }
     <div class="table-wrap">
     <table class="summary">
-    <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th class="who">Author</th><th class="opened" aria-sort="descending">Opened</th><th class="st">State</th><th class="score" data-numeric="1" title="$score_title">Score</th>$heads</tr></thead>
+    <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th class="who">Author</th><th class="opened" aria-sort="descending">Opened</th><th class="st">State</th><th class="score" data-numeric="1" title="$score_title">Score</th><th class="score" data-numeric="1" title="$impact_title">Impact</th>$heads</tr></thead>
     <tbody>
     $rows</tbody>
     </table>
@@ -668,6 +687,7 @@ sub index_page ( $config, @reports ) {
 
 sub prompt_page ($config) {
     my $prompt   = markdown_html( path( $config->{prompt} )->slurp_utf8 );
+    my $impact   = markdown_html( path( $config->{impact_prompt} )->slurp_utf8 );
     my $settings = h( path( $config->{claude_settings} )->slurp_utf8 );
     my $code     = h( $config->{code_url} );
     my $model    = h( $config->{model} );
@@ -694,6 +714,13 @@ sub prompt_page ($config) {
     commands, write files or reach the network.</p>
     <pre><code>$settings</code></pre>
     </aside>
+    </div>
+    <h2>The Impact Rating</h2>
+    <p>After the review, Claude Code runs a second time in the same directory, with the same settings and
+    command but this prompt, and rates how much people who use Perl would care about the pull request.
+    <a href="$code/commits/main/impact-prompt.md">Its history</a> is on GitHub.</p>
+    <div class="prompt-text">
+    $impact
     </div>
     END
 }
@@ -728,12 +755,21 @@ sub table_row ($report) {
       . qq(<td class="opened" data-sort="${\ h( $report->{created_at} // "" ) }">${\ opened($report) }</td>)
       . qq(<td class="st"><span class="state $state">$state</span></td>)
       . score_cell( merge_score($report) )
+      . impact_cell( $report->{revisions}[0]{impact} )
       . qq($cells</tr>\n);
 }
 
 sub score_cell ($score) {
     return qq(<td class="n zero score" data-sort="999999">&middot;</td>) if not defined $score;
     return qq(<td class="n score" data-sort="$score">$score</td>);
+}
+
+sub impact_cell ($impact) {
+    my $value = $impact->{impact};
+    return qq(<td class="n zero" data-sort="-1">&middot;</td>) if not defined $value;
+    my $class = $value >= 7 ? "n big-impact" : "n";
+    return
+      qq(<td class="$class" data-sort="$value" title="${\ h( $impact->{reason} ) }">$value</td>);
 }
 
 sub display_time ($iso)    #

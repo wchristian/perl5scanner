@@ -8,6 +8,7 @@ use Path::Tiny 'path';
 use Time::Piece;
 use Perl5Scanner::Files qw( read_json write_json now_iso );
 use Perl5Scanner::Review qw( pending_reviews reviews_started_today );
+use Perl5Scanner::Review::Impact 'pending_impacts';
 
 our @EXPORT_OK = qw( pipeline_status write_pipeline_status );
 
@@ -26,8 +27,10 @@ Perl5Scanner::Pipeline - what the pipeline is doing, for the status panel on the
 
 Returns a hashref with C<run> (the phase file that C<deploy/run> writes into
 the state directory), C<github_check> (written by C<bin/fetch>),
-C<reviews_running> (each with number, title, C<started_at> and C<eta>),
-C<waiting> (revisions queued but not being reviewed), C<reviews_left_today>,
+C<reviews_running> (each with C<kind>, C<review> or C<impact>, number, title,
+C<started_at> and, for reviews, C<eta>), C<waiting> (revisions queued but not
+being reviewed), C<unrated> (reviewed revisions without an impact rating, not
+counting one being rated), C<reviews_left_today>,
 C<typical_review_seconds> (the median of the last 30 finished reviews),
 C<last_review> (number and C<reviewed_at> of the newest finished review, or
 undef) and C<schedule_minutes>.
@@ -40,6 +43,7 @@ sub pipeline_status ($config) {
     my $typical   = typical_review_seconds($state_dir);
     my @running   = ( $run->{state} eq "running" and ( $run->{phase} // "" ) eq "review" )         #
       ? running_reviews( $state_dir, $typical ) : ();
+    my $rating     = grep $_->{kind} eq "impact", @running;
     my $left_today = $config->{max_reviews_per_day} - reviews_started_today($config);
     return {
         generated_at           => now_iso(),
@@ -47,7 +51,8 @@ sub pipeline_status ($config) {
         run                    => $run,
         github_check           => read_json( $state_dir->child("fetch.json") ),
         reviews_running        => \@running,
-        waiting                => pending_reviews($config) - @running,
+        waiting                => pending_reviews($config) - ( @running - $rating ),
+        unrated                => pending_impacts($config) - $rating,
         reviews_left_today     => $left_today < 0 ? 0 : $left_today,
         typical_review_seconds => $typical,
         last_review            => last_review($state_dir),
@@ -71,11 +76,12 @@ sub last_review ($state_dir) {
     return $newest ? { $newest->%{qw( number reviewed_at )} } : undef;
 }
 
-sub all_meta_files ($state_dir) {
+sub all_meta_files ($state_dir) { revision_files( $state_dir, "meta.json" ) }
+
+sub revision_files ( $state_dir, $name ) {
     my $reviews = $state_dir->child("reviews");
     return if not $reviews->exists;
-    return grep $_->exists, map $_->child("meta.json"), map $_->children, grep -d,
-      $reviews->children;
+    return grep $_->exists, map $_->child($name), map $_->children, grep -d, $reviews->children;
 }
 
 sub duration ($meta) {
@@ -88,18 +94,22 @@ sub epoch ($iso) { Time::Piece->strptime( $iso, "%Y-%m-%dT%H:%M:%SZ" )->epoch }
 
 sub running_reviews ( $state_dir, $typical ) {
     my @running;
-    for my $meta_file ( all_meta_files($state_dir) ) {
-        my $meta = read_json($meta_file);
+    for my $file ( all_meta_files($state_dir), revision_files( $state_dir, "impact.json" ) ) {
+        my $meta = read_json($file);
         next if ( $meta->{status} // "" ) ne "running";
-        my ( $sha_dir, $number ) = ( $meta_file->parent, $meta_file->parent->parent->basename );
+        my $kind = $file->basename eq "impact.json" ? "impact" : "review";
+        my ( $sha_dir, $number ) = ( $file->parent, $file->parent->parent->basename );
         my $pull =
           read_json( $state_dir->child( queue => $number, $sha_dir->basename, "pr.json" ), {} );
         push @running,
           {
+            kind       => $kind,
             number     => $number,
             title      => $pull->{title},
             started_at => $meta->{last_attempt_at},
-            eta        => $typical ? iso( epoch( $meta->{last_attempt_at} ) + $typical ) : undef,
+            eta        => ( $typical and $kind eq "review" )
+            ? iso( epoch( $meta->{last_attempt_at} ) + $typical )
+            : undef,
           };
     }
     return @running;

@@ -6,10 +6,11 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use Perl5Scanner 'config_from_env';
 use Perl5Scanner::Review qw( pending_reviews reviews_started_today review_entry );
+use Perl5Scanner::Review::Impact qw( pending_impacts assess_impact );
 
 =head1 NAME
 
-review - run Claude Code on the newest queued perl5 pull request revision
+review - run Claude Code on the newest queued perl5 pull request revision, or rate one's impact
 
 =head1 SYNOPSIS
 
@@ -20,9 +21,11 @@ descriptor 3, if it is open, so that it never appears in a command line or in a
 file this user can read; otherwise Claude Code's own login is used.
 
 Reviews one revision, the one with the highest pull request number, and prints
-a line about it. Exits with status 2 if there was nothing to review, or if
-C<max_reviews_per_day> is used up, so that C<deploy/run> can fetch again
-between reviews and always pick the newest pull request next.
+a line about it. If there is nothing to review, or C<max_reviews_per_day> is
+used up, it rates the impact of the newest reviewed revision that has no rating
+yet instead (see L<Perl5Scanner::Review::Impact>). Exits with status 2 if there
+was nothing to do either way, so that C<deploy/run> can fetch again after each
+run and always pick the newest pull request next.
 
 =cut
 
@@ -33,10 +36,20 @@ if ( open my $token_fd, "<&=", 3 ) {
 }
 
 my $config = config_from_env();
-exit 2 if reviews_started_today($config) >= $config->{max_reviews_per_day};
+my ($pending) =
+  reviews_started_today($config) < $config->{max_reviews_per_day} ? pending_reviews($config) : ();
+if ($pending) {
+    my $meta = review_entry( $config, $pending );
+    printf "reviewed #%s %s: %s%s\n", $pending->{number}, $pending->{dir}->basename,
+      $meta->{status}, cost( $meta->{cost_usd} );
+    print "  permission denied: $_->{tool_name}\n" for $meta->{permission_denials}->@*;
+    exit;
+}
 exit 2 unless    #
-  my ($pending) = pending_reviews($config);
-my $meta = review_entry( $config, $pending );
-printf "reviewed #%s %s: %s%s\n", $pending->{number}, $pending->{dir}->basename, $meta->{status},
-  defined $meta->{cost_usd} ? sprintf( ", \$%.2f", $meta->{cost_usd} ) : "";
-print "  permission denied: $_->{tool_name}\n" for $meta->{permission_denials}->@*;
+  my ($unrated) = pending_impacts($config);
+my $impact = assess_impact( $config, $unrated );
+printf "rated the impact of #%s %s: %s%s\n", $unrated->{number}, $unrated->{dir}->basename,
+  defined $impact->{impact} ? "$impact->{impact}/10" : $impact->{status},
+  cost( $impact->{cost_usd} );
+
+sub cost ($usd) { defined $usd ? sprintf( ", \$%.2f", $usd ) : "" }
