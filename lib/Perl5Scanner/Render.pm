@@ -548,7 +548,7 @@ sub report_filters (@reports) {
     $open_only
     </div>
     <div class="controls">
-    <strong>Hide pull requests with:</strong>
+    <strong>Pull requests with:</strong>
     ${\ join "\n", map hide_button($_), @category_order }
     </div>
     END
