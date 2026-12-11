@@ -6,7 +6,7 @@ use Exporter 'import';
 use CommonMark;
 use Digest::SHA 'sha256_base64';
 use HTML::Entities 'encode_entities';
-use List::Util 'sum0';
+use List::Util qw( max min sum0 );
 use Path::Tiny 'path';
 use Text::Wrap ();
 use Perl5Scanner::Expiry qw( expiry_items expiry_warnings );
@@ -188,11 +188,13 @@ my $style = <<~'END';
       --bg: #fbfaf8; --fg: #1d1d1f; --muted: #6b6b70; --card: #ffffff; --line: #e4e2dd;
       --stopper: #b3261e; --code: #9a5b00; --test: #1f6fb2; --doc: #5b3fa0; --comment: #2e7d4f; --contributor: #6b6b70;
       --high: #b3261e; --med: #b26a00; --low: #6b6b70; --banner: #fff6d8; --banner-line: #e6cf7a;
+      --tint-good: oklch(0.95 0.035 150); --tint-bad: oklch(0.94 0.035 25);
     }
     @media (prefers-color-scheme: dark) {
       :root { --bg: #161618; --fg: #ececee; --muted: #9a9aa2; --card: #1f1f22; --line: #333338;
         --stopper: #ff6b61; --code: #f0a640; --test: #6fb2f0; --doc: #b49cf0; --comment: #6fd19a; --contributor: #9a9aa2;
-        --high: #ff6b61; --med: #f0a640; --low: #9a9aa2; --banner: #2c2716; --banner-line: #5c4f22; }
+        --high: #ff6b61; --med: #f0a640; --low: #9a9aa2; --banner: #2c2716; --banner-line: #5c4f22;
+        --tint-good: oklch(0.30 0.035 150); --tint-bad: oklch(0.30 0.035 25); }
     }
     * { box-sizing: border-box; }
     body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
@@ -207,7 +209,8 @@ my $style = <<~'END';
     .intro p { margin: 6px 0; }
     main p, .what, .verdict, ul.findings > li, .prompt-text { max-width: 75ch; }
     main p, ul.findings > li, .prompt-text li { text-align: justify; hyphens: auto; }
-    .intro.banner { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22em), 1fr)); gap: 0 32px; }
+    .intro.banner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0 32px; }
+    .legend { columns: 2; column-gap: 32px; }
     .banner { background: var(--banner); border-color: var(--banner-line); }
     .source { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--test); border-radius: 10px; padding: 12px 20px; margin-bottom: 20px; }
     .pipeline { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 20px; margin-bottom: 20px; font-size: 14px; }
@@ -259,6 +262,7 @@ my $style = <<~'END';
     .more[hidden] { display: none; }
     table.summary th.score { text-align: center; }
     table.summary td.big-impact { font-weight: 700; }
+    table.summary td.tinted { background: color-mix(in oklab, var(--tint-bad) var(--badness), var(--tint-good)); }
     table.summary td .of { color: var(--muted); font-weight: 400; font-size: 11px; }
     .scale { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; }
     .scale b { text-align: right; font-variant-numeric: tabular-nums; }
@@ -285,13 +289,15 @@ my $style = <<~'END';
     .sev { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; margin-right: 6px; }
     .sev.high { color: var(--high); } .sev.med { color: var(--med); } .sev.low { color: var(--low); }
     .intro .sev { margin-right: 0; }
-    .legend p { margin: 0 0 10px; }
+    .legend p { margin: 0 0 10px; break-inside: avoid; }
     .legend strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
     .legend-grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; justify-items: start; gap: 4px 8px; }
     .legend-grid .tag { margin: 0; white-space: nowrap; padding: 1px 8px; border-radius: 999px; color: var(--card); background: var(--cat); }
     .clean { color: var(--muted); font-style: italic; margin: 6px 0 0; }
     footer { color: var(--muted); font-size: 13px; margin-top: 32px; }
+    @media (max-width: 1000px) { .intro.banner { grid-template-columns: minmax(0, 1fr); } }
     @media (max-width: 760px) {
+      .legend { columns: 1; }
       main { padding: 20px 12px 60px; }
       h1 { font-size: 22px; }
       table.summary .who, table.summary .opened, table.summary .st { display: none; }
@@ -507,20 +513,22 @@ sub intro ( $config, $root, @revisions ) {
     my $legend  = join " ", map legend_entry($_), @category_order;
     return expiry_html($config) . <<~"END";
     <div class="intro banner">
+    <div class="about">
     <p>These reports are written by ${\ h( $writers || "an LLM" ) } from each pull request's description, commits,
     discussion and diff, with read access to a checkout of blead. They may be wrong, and nothing in them is
     a requirement of the Perl project: use them or ignore them as you see fit.</p>
     <p><strong>Prompt:</strong> every review is written from the same prompt, and every impact rating from
     a second one. They are shown in full, together with what Claude Code is allowed to read, on the
     <a href="${root}prompt.html">prompt page</a>.</p>
+    </div>
     <div class="legend">
     <p><strong>Categories</strong> <span class="legend-grid">$legend</span></p>
+    <p><strong>Severity</strong> <span class="sev high">high</span> <span class="sev med">med</span>
+    <span class="sev low">low</span><br>how much a finding matters, in the LLM's judgment</p>
     <p><strong>Score</strong> work left before merging, from the findings and the size of the diff:
     sort the table by it to see the pull requests closest to mergeable first</p>
     <p><strong>Impact</strong> how much people who use Perl would care about the change, in the LLM's
     judgment, from 0 to 10:<span class="scale">${\ impact_scale_html() }</span></p>
-    <p><strong>Severity</strong> <span class="sev high">high</span> <span class="sev med">med</span>
-    <span class="sev low">low</span><br>how much a finding matters, in the LLM's judgment</p>
     </div>
     </div>
     <div class="source">
@@ -778,17 +786,20 @@ sub table_row ($report) {
 
 sub score_cell ($score) {
     return qq(<td class="n zero score" data-sort="999999">&middot;</td>) if not defined $score;
-    return qq(<td class="n score" data-sort="$score">$score</td>);
+    my $badness = ( log( max( 16, $score ) ) / log(2) - 4 ) / 5;
+    return qq(<td class="n score tinted" data-sort="$score"${\ tint($badness) }>$score</td>);
 }
+
+sub tint ($badness) { sprintf qq{ style="--badness: %d%%"}, 100 * min( 1, max( 0, $badness ) ) }
 
 sub impact_cell ($impact) {
     my $value = $impact->{impact};
     return qq(<td class="n zero" data-sort="-1">&middot;</td>) if not defined $value;
-    my $class = $value >= 7 ? "n big-impact" : "n";
+    my $class = $value >= 7 ? "n tinted big-impact" : "n tinted";
     my $title = "$value/10: ${\ impact_band($value) }&#10;&#10;"
       . ( h( tooltip_lines( $impact->{reason} ) ) =~ s/\n/&#10;/gr );
-    return
-qq(<td class="$class" data-sort="$value" title="$title">$value<span class="of">/10</span></td>);
+    return qq(<td class="$class" data-sort="$value" title="$title"${\ tint( 1 - $value / 8 ) }>)
+      . qq($value<span class="of">/10</span></td>);
 }
 
 sub impact_band ($value) {

@@ -199,17 +199,17 @@ subtest "pages and the index" => sub {
       "show stoppers stand out in the table";
     like $index_html, qr{<td class="n zero" data-sort="0">}, "zero counts sort as numbers";
     like $index_html,
-      qr{"st"><span class="state open">open</span></td><td class="n score" data-sort="17">17</td>},
-      "the table shows the score after the state";
+      qr{open</span></td><td class="n score tinted" data-sort="17" style="--badness: 1%">17</td>},
+      "the table shows the score after the state, tinted green while it is low";
     like $index_html,
-qr{data-sort="188">188</td><td class="n big-impact" data-sort="8" title="8/10: a large part of Perl users&#10;&#10;Fixes `&lt;b&gt;` for &quot;everyone&quot;, in every program that&#10;prints bold text\.">8<span class="of">/10</span></td>},
+qr{data-sort="188" style="--badness: 71%">188</td><td class="n tinted big-impact" data-sort="8" title="8/10: a large part of Perl users&#10;&#10;Fixes `&lt;b&gt;` for &quot;everyone&quot;, in every program that&#10;prints bold text\." style="--badness: 0%">8<span class="of">/10</span></td>},
 "and the impact out of 10 after the score, with its band and the reason in short lines on hover";
     like $index_html, qr{<b>5&ndash;6</b><span>many users of one feature or platform</span>},
       "the legend explains the scale";
     like $index_html,
 qr{title="how much people who use Perl would care, from 0 to 10:&#10;0: nobody would notice&#10;1&ndash;2: },
       "and so does the column head";
-    like $index_html, qr{data-sort="17">17</td><td class="n zero" data-sort="-1">},
+    like $index_html, qr{>17</td><td class="n zero" data-sort="-1">},
       "pull requests without a rating sort below 0";
     like $index_html,
 qr{<p class="impact"><strong>Impact 8/10, a large part of Perl users:</strong> Fixes <code>&lt;b&gt;</code> for &quot;everyone&quot;, in every program that prints bold text\.</p>\n<p class="verdict">},
