@@ -267,7 +267,7 @@ my $style = <<~'END';
     table.summary td.big-impact { font-weight: 700; }
     table.summary td.tinted { background: color-mix(in oklab, var(--tint-bad) var(--badness), var(--tint-good)); }
     table.summary td .of { color: var(--muted); font-weight: 400; font-size: 11px; }
-    .impact { margin: 0 0 10px; }
+    .impact { margin: 0 0 14px; }
     table.summary th.cat, table.summary td.n:not(.github) { width: 3.4em; padding-left: 2px; padding-right: 2px; text-align: center; }
     table.summary th.cat .tag { margin: 0; text-transform: none; letter-spacing: 0; font-size: 13px; }
     table.summary th[aria-sort] { color: var(--fg); }
@@ -283,7 +283,7 @@ my $style = <<~'END';
     .state { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 2px; }
     .state.open { color: var(--comment); } .state.merged { color: var(--doc); } .state.closed { color: var(--muted); }
     .what { margin: 6px 0 10px; }
-    .verdict { margin: 0 0 14px; font-weight: 600; }
+    .verdict { margin: 0 0 6px; font-weight: 600; }
     ul.findings { list-style: none; padding: 0; margin: 8px 0 0; columns: 30em; column-gap: 32px; }
     ul.findings > li { padding: 7px 0 7px 12px; border-left: 3px solid var(--cat, var(--line)); margin: 0 0 12px; break-inside: avoid; }
     .tag { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; color: var(--cat); }
@@ -632,8 +632,8 @@ sub card ( $report, $report_link ) {
     <div class="links">${report_html}<a href="${\ h( $report->{url} ) }">pull request on GitHub &#8599;</a>
     &middot; reviewed ${\ display_time( $latest->{reviewed_at} ) }$blead$without</div>
     <p class="what">${\ inline_html( $review->{summary} ) }</p>
-    ${\ impact_html( $latest->{impact} ) }$verdict
-    ${\ findings_html( $latest ) }
+    $verdict
+    ${\ impact_html( $latest->{impact} ) }${\ findings_html( $latest ) }
     </section>
     END
 }

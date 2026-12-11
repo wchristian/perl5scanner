@@ -198,8 +198,9 @@ subtest "pages and the index" => sub {
       "the table starts sorted by opening date, newest first";
     unlike $index_html, qr/Click a column/;
     like $index_html, qr{opened <time datetime="2026-11-02T08:00:00Z">}, "and so does its card";
-    like $index_html, qr{<p class="verdict">Needs work\.</p>\s*<ul class="findings">},
-      "the verdict comes before the findings";
+    like $index_html,
+      qr{"verdict">Needs work\.</p>\s*<p class="impact">.*?</p>\s*<ul class="findings">},
+      "the verdict and the impact come before the findings";
     like $index_html, qr{<td class="n stop" data-sort="1"><span class="count stopper">1</span>},
       "show stoppers stand out in the table";
     like $index_html, qr{<td class="n zero" data-sort="0">}, "zero counts sort as numbers";
@@ -217,8 +218,8 @@ qr{title="how much people who use Perl would care, from 0 to 10:&#10;0: nobody w
     like $index_html, qr{>17</td><td class="n zero" data-sort="-1">},
       "pull requests without a rating sort below 0";
     like $index_html,
-qr{<p class="impact"><strong>Impact 8/10, a large part of Perl users:</strong> Fixes <code>&lt;b&gt;</code> for &quot;everyone&quot;, in every program that prints bold text\.</p>\n<p class="verdict">},
-      "the card shows the impact before the verdict";
+qr{<p class="verdict">Needs work\.</p>\n<p class="impact"><strong>Impact 8/10, a large part of Perl users:</strong> Fixes <code>&lt;b&gt;</code> for &quot;everyone&quot;, in every program that prints bold text\.</p>\n},
+      "the card shows the impact after the verdict";
     my @scripts = $index_html =~ m{<script>(.*?)</script>}gs;
     is scalar @scripts, 1, "the page has exactly one script";
     like $index_html, qr/script-src 'sha256-\Q${\ sha256_base64( $scripts[0] ) }\E='/,
