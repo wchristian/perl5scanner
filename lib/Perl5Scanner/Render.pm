@@ -264,8 +264,6 @@ my $style = <<~'END';
     table.summary td.big-impact { font-weight: 700; }
     table.summary td.tinted { background: color-mix(in oklab, var(--tint-bad) var(--badness), var(--tint-good)); }
     table.summary td .of { color: var(--muted); font-weight: 400; font-size: 11px; }
-    .scale { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; }
-    .scale b { text-align: right; font-variant-numeric: tabular-nums; }
     .impact { margin: 0 0 10px; }
     table.summary th.cat, table.summary td.n:not(.github) { width: 3.4em; padding-left: 2px; padding-right: 2px; text-align: center; }
     table.summary th.cat .tag { margin: 0; }
@@ -528,7 +526,7 @@ sub intro ( $config, $root, @revisions ) {
     <p><strong>Score</strong> work left before merging, from the findings and the size of the diff:
     sort the table by it to see the pull requests closest to mergeable first</p>
     <p><strong>Impact</strong> how much people who use Perl would care about the change, in the LLM's
-    judgment, from 0 to 10:<span class="scale">${\ impact_scale_html() }</span></p>
+    judgment, from 0 (nobody would notice) to 10 (almost every Perl user)</p>
     </div>
     </div>
     <div class="source">
@@ -540,8 +538,6 @@ sub intro ( $config, $root, @revisions ) {
     </div>
     END
 }
-
-sub impact_scale_html () { join "", map "<b>$_->[0]</b><span>$_->[1]</span>", @impact_scale }
 
 sub legend_entry ($category) { qq(<span class="tag $category">$categories{$category}</span>) }
 
