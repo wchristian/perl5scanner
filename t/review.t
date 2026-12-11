@@ -153,6 +153,17 @@ subtest "too large diffs get a note instead of a review" => sub {
     like read_json( $dir->child(qw( reviews 3 head3 review.json )) )->{summary}, qr/999 bytes/;
 };
 
+subtest "the note counts the files left out of the diff" => sub {
+    my $dir    = tempdir;
+    my $config = state_with_queue( $dir, 3 );
+    my $pr     = $dir->child(qw( queue 3 head3 pr.json ));
+    write_json( $pr,
+        { read_json($pr)->%*, too_large => 1, diff_bytes => 999, omitted_files => [ {}, {} ] } );
+    review_entry( $config, pending_reviews($config) );
+    like read_json( $dir->child(qw( reviews 3 head3 review.json )) )->{summary},
+      qr/even without 2 files from CPAN or generated, the diff has 999 bytes/;
+};
+
 subtest "diffs GitHub refused to send get a note, too" => sub {
     my $dir    = tempdir;
     my $config = state_with_queue( $dir, 3 );
@@ -239,6 +250,15 @@ subtest "pr.md says when there is no discussion" => sub {
     my %fields = map +( $_ => "x" ),
       qw( number title author author_association url base_sha head_sha body );
     like pr_markdown( { %fields, commits => [] } ), qr/No comments or reviews yet\./;
+};
+
+subtest "pr.md lists the files left out of the diff" => sub {
+    my %fields = map +( $_ => "x" ),
+      qw( number title author author_association url base_sha head_sha body );
+    my @omitted = ( { path => "cpan/X.pm", reason => "maintained upstream on CPAN" } );
+    like pr_markdown( { %fields, commits => [], omitted_files => \@omitted } ),
+      qr{left out of pr\.diff\n\n.+\n\n- cpan/X\.pm \(maintained upstream on CPAN\)\n\n## Commits};
+    unlike pr_markdown( { %fields, commits => [] } ), qr/left out/, "and only if there are any";
 };
 
 done_testing;

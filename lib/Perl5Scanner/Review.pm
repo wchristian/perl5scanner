@@ -121,9 +121,11 @@ sub review_entry ( $config, $pending ) {
 }
 
 sub too_large_review ( $config, $pull ) {
+    my $omitted = ( $pull->{omitted_files} // [] )->@*;
+    my $without = $omitted ? " even without $omitted files from CPAN or generated," : "";
     return {
         summary => defined $pull->{diff_bytes}
-        ? "Not reviewed: the diff has $pull->{diff_bytes} bytes,"
+        ? "Not reviewed:$without the diff has $pull->{diff_bytes} bytes,"
           . " more than the limit of $config->{max_diff_bytes}."
         : "Not reviewed: the diff is too large for GitHub to send.",
         verdict  => "",
@@ -253,7 +255,7 @@ sub pr_markdown ($pull) {
     - Head commit: $pull->{head_sha}
     - Size: +${\ ( $pull->{additions} // "?" ) } / -${\ ( $pull->{deletions} // "?" ) }, ${\ ( $pull->{changed_files} // "?" ) } files
 
-    ## Commits, oldest first
+    ${\ omitted_files_section($pull) }## Commits, oldest first
 
     $commits## Description by the author
 
@@ -263,6 +265,16 @@ sub pr_markdown ($pull) {
 
     $discussion
     END
+}
+
+sub omitted_files_section ($pull) {
+    my @omitted = ( $pull->{omitted_files} // [] )->@*;
+    return "" if not @omitted;
+    return
+        "## Files left out of pr.diff\n\n"
+      . "The whole diff is too large, so pr.diff leaves out these files. Don't review them,"
+      . " and don't report them as missing.\n\n"
+      . join( "", map "- $_->{path} ($_->{reason})\n", @omitted ) . "\n";
 }
 
 sub discussion_entry ($entry) {

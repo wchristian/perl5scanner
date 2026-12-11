@@ -97,26 +97,53 @@ subtest "caps waiting entries per run" => sub {
       "nothing while two are still waiting for review";
 };
 
-subtest "marks large diffs and doesn't save them" => sub {
+my @omitted = ( { path => "cpan/X.pm", reason => "maintained upstream on CPAN" } );
+
+subtest "makes large diffs from git, without the files it leaves out" => sub {
     my $dir    = tempdir;
     my $github = FakeGitHub->new(
         pulls => [ FakeGitHub::fake_pull( number => 7 ) ],
         diffs => { 7 => "x" x 50 }
     );
+    my @asked;
+    no warnings 'redefine';
+    local *Perl5Scanner::Fetch::filtered_diff = sub ( $config, @shas ) {
+        @asked = @shas;
+        return ( "small", [@omitted] );
+    };
     my ($entry) =
       fetch_pulls( github => $github, config => config_in( $dir, max_diff_bytes => 10 ) );
-    is $entry->{too_large}, 1;
-    ok !$dir->child(qw( queue 7 head7 pr.diff ))->exists;
+    is \@asked, [qw( base7 head7 )], "from the base to the head commit";
+    is [ $entry->@{qw( too_large diff_bytes omitted_files )} ], [ 0, 5, \@omitted ];
+    is $dir->child(qw( queue 7 head7 pr.diff ))->slurp_utf8,    "small";
 };
 
-subtest "marks diffs GitHub refuses to send as too large" => sub {
+subtest "marks diffs too large even without the files git leaves out" => sub {
     my $dir    = tempdir;
     my $github = FakeGitHub->new(
         pulls => [ FakeGitHub::fake_pull( number => 7 ) ],
         diffs => { 7 => undef }
     );
-    my ($entry) = fetch_pulls( github => $github, config => config_in($dir) );
-    is [ $entry->@{qw( too_large diff_bytes )} ], [ 1, undef ];
+    no warnings 'redefine';
+    local *Perl5Scanner::Fetch::filtered_diff = sub (@) { ( "y" x 20, [@omitted] ) };
+    my ($entry) =
+      fetch_pulls( github => $github, config => config_in( $dir, max_diff_bytes => 10 ) );
+    is [ $entry->@{qw( too_large diff_bytes omitted_files )} ], [ 1, 20, \@omitted ];
+    ok !$dir->child(qw( queue 7 head7 pr.diff ))->exists;
+};
+
+subtest "marks diffs too large if git fails" => sub {
+    my $dir    = tempdir;
+    my $github = FakeGitHub->new(
+        pulls => [ FakeGitHub::fake_pull( number => 7 ) ],
+        diffs => { 7 => undef }
+    );
+    no warnings 'redefine';
+    local *Perl5Scanner::Fetch::filtered_diff = sub (@) { die "git fetch failed\n" };
+    my $entry;
+    like warning { ($entry) = fetch_pulls( github => $github, config => config_in($dir) ) },
+      qr/can't make a filtered diff for #7: git fetch failed/;
+    is [ $entry->@{qw( too_large diff_bytes omitted_files )} ], [ 1, undef, [] ];
     ok !$dir->child(qw( queue 7 head7 pr.diff ))->exists;
 };
 

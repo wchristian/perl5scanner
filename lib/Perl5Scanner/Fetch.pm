@@ -3,7 +3,9 @@ use strictures 2;
 use experimental qw( signatures postderef );
 
 use Exporter 'import';
+use Feature::Compat::Try;
 use Path::Tiny 'path';
+use Perl5Scanner::Fetch::FilteredDiff 'filtered_diff';
 use Perl5Scanner::Files qw( read_json write_json now_iso );
 use Perl5Scanner::Review 'pending_reviews';
 
@@ -25,7 +27,9 @@ A queue entry is C<queue/E<lt>numberE<gt>/E<lt>head shaE<gt>/pr.json> and
 C<pr.diff> under the state directory. C<pr.json> holds the pull request's
 metadata, diff size, commits and its whole discussion: conversation comments,
 comments on diff lines and reviews. Diffs larger than C<max_diff_bytes>, or too
-large for GitHub to send, are not saved, and C<pr.json> marks them as too large.
+large for GitHub to send, are made from git instead, without the files listed in
+C<omitted_files> (see L<Perl5Scanner::Fetch::FilteredDiff>). If that is still
+too large, or git fails, no diff is saved, and C<pr.json> marks it as too large.
 
 Also keeps C<prs.json> up to date: title, author and state of every pull request
 that is open or has been queued, so that the index can show which ones were
@@ -85,7 +89,7 @@ sub refresh_closed ( $github, $prs, $users, $is_open ) {
 sub queue_pull ( $github, $config, $users, $pull, $dir ) {
     my $number  = $pull->{number};
     my $details = $github->pull($number);
-    my $diff    = $github->pull_diff($number);
+    my ( $diff, $omitted ) = reviewable_diff( $github, $config, $pull );
     $users->{ $pull->{user}{login} } //= $github->user_name( $pull->{user}{login} );
     my $too_large = ( not defined $diff or length $diff > $config->{max_diff_bytes} );
     my %entry     = (
@@ -100,6 +104,7 @@ sub queue_pull ( $github, $config, $users, $pull, $dir ) {
         changed_files => $details->{changed_files},
         diff_bytes    => defined $diff ? length $diff : undef,
         too_large     => $too_large    ? 1            : 0,
+        omitted_files => $omitted,
         commits       => [ map commit_summary($_), $github->pull_commits($number) ],
         discussion    => [ discussion( $github, $number ) ],
     );
@@ -107,6 +112,18 @@ sub queue_pull ( $github, $config, $users, $pull, $dir ) {
     $dir->child("pr.diff")->spew_utf8($diff) if not $too_large;
     write_json( $dir->child("pr.json"), \%entry );
     return \%entry;
+}
+
+sub reviewable_diff ( $github, $config, $pull ) {
+    my $diff = $github->pull_diff( $pull->{number} );
+    return ( $diff, [] ) if defined $diff and length $diff <= $config->{max_diff_bytes};
+    try { return filtered_diff( $config, $pull->{base}{sha}, $pull->{head}{sha} ) }
+    catch ($error) {
+        # The pull request is still queued, as too large, so that one broken
+        # diff can't stop every later fetch.
+        warn "can't make a filtered diff for #$pull->{number}: $error";
+        return ( $diff, [] );
+    }
 }
 
 sub commit_summary ($commit) { +{ sha => $commit->{sha}, message => $commit->{commit}{message} } }

@@ -44,6 +44,7 @@ my %config_defaults = (
     checkout_dir             => "/var/lib/perl5scanner/perl5",
     checkout_url             => "https://github.com/Perl/perl5.git",
     checkout_branch          => "blead",
+    pr_repo_dir              => "/var/lib/perl5scanner/perl5-prs.git",
     claude_token_expires     => "",
     token_warning_days       => 30,
     certificate_warning_days => 21,

@@ -82,15 +82,16 @@ sub collect_reports ($config) {
         my $number = $pr_dir->basename;
         my $pull =
           read_json( $state_dir->child( queue => $number, $revisions[0]{sha}, "pr.json" ), {} );
-        push @reports,
-          {
+        push @reports, {
             $pull->%{
-                qw( title author author_name url created_at additions deletions changed_files )},
+                qw( title author author_name url created_at additions deletions changed_files
+                  omitted_files )
+            },
             state => "unknown",
             ( $prs->{$number} // {} )->%*,
             number    => 0 + $number,
             revisions => \@revisions,
-          };
+        };
     }
     return sort { $b->{number} <=> $a->{number} } @reports;
 }
@@ -546,7 +547,9 @@ sub card ( $report, $report_link ) {
     my $state  = h( $report->{state} );
     my $author = h( $report->{author} // "" );
     my $blead = $latest->{blead_sha} ? ", blead at " . h( substr $latest->{blead_sha}, 0, 10 ) : "";
-    my $meta  = join " &middot; ", grep length, author_html($report),
+    my $omitted = ( $report->{omitted_files} // [] )->@*;
+    my $without = $omitted ? ", without $omitted files from CPAN or generated" : "";
+    my $meta    = join " &middot; ", grep length, author_html($report),
       ( $report->{created_at} ? "opened " . opened($report) : "" ), size($report);
     my $verdict =
       length( $review->{verdict} // "" )
@@ -559,7 +562,7 @@ sub card ( $report, $report_link ) {
     <h2>#$report->{number} ${\ h( $report->{title} ) }<span class="state $state">$state</span></h2>
     <div class="meta">$meta</div>
     <div class="links">${report_html}<a href="${\ h( $report->{url} ) }">pull request on GitHub &#8599;</a>
-    &middot; reviewed ${\ display_time( $latest->{reviewed_at} ) }$blead</div>
+    &middot; reviewed ${\ display_time( $latest->{reviewed_at} ) }$blead$without</div>
     <p class="what">${\ inline_html( $review->{summary} ) }</p>
     $verdict
     ${\ findings_html( $latest ) }

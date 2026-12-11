@@ -24,6 +24,7 @@ State is kept in `/var/lib/perl5scanner` inside the chroot:
 | --- | --- | --- |
 | `queue/<number>/<sha>/pr.json`, `pr.diff` | p5post | what fetch saved |
 | `prs.json` | p5post | title, author and state of every known pull request |
+| `perl5-prs.git` | p5post | blobless clone of perl5, for diffs too large for GitHub or `max_diff_bytes` |
 | `reviews/<number>/<sha>/` | p5review | `pr.md`, `pr.diff`, `review.md`, `meta.json`, `claude.json` |
 | `posted.json` | p5post | what post did per pull request |
 
@@ -31,7 +32,7 @@ The pages go to `/out` in the chroot, a bind mount of the web server's document 
 
 ## Configuration
 
-`/etc/perl5scanner.json` in the chroot; see [deploy/config.example.json](deploy/config.example.json). Keys left out take the defaults in `lib/Perl5Scanner/Files.pm`. Limits: `max_new_per_run` new revisions per fetch, `max_reviews_per_day` Claude Code runs per day, `max_diff_bytes` per diff, `review_attempts` per revision.
+`/etc/perl5scanner.json` in the chroot; see [deploy/config.example.json](deploy/config.example.json). Keys left out take the defaults in `lib/Perl5Scanner/Files.pm`. Limits: `max_new_per_run` new revisions per fetch, `max_reviews_per_day` Claude Code runs per day, `max_diff_bytes` per diff, `review_attempts` per revision. When a diff is larger than `max_diff_bytes`, or too large for GitHub to send, fetch makes it from a git clone instead, without `cpan/` and generated files, and the limit applies to what is left.
 
 The review prompt is [prompt.md](prompt.md). The Claude Code permissions are in [deploy/claude-settings.json](deploy/claude-settings.json).
 
