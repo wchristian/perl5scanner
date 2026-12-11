@@ -190,6 +190,7 @@ my $style = <<~'END';
     .pipeline li .detail { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     .pipeline li .detail::before { content: "\2014"; margin: 0 .5em 0 .15em; opacity: .6; }
     .pipeline li .title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .pipeline li .title + .detail { flex-shrink: 0; }
     .pipeline li.warn { color: var(--stopper); }
     .prompt-layout { display: grid; grid-template-columns: minmax(0, 75ch) minmax(16em, 1fr); gap: 0 32px; align-items: start; }
     .prompt-text { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px 24px; }
@@ -372,7 +373,7 @@ my $script = <<~'END';
                 const eta = review.eta ? new Date(review.eta) : null, late = eta && eta < Date.now();
                 items.push(item("Reviewing", titled(`#${review.number} ${review.title ?? ""}`, review.title ?? ""),
                     !eta ? `started ${ago(review.started_at)}`
-                    : late ? `${span(Date.now() - new Date(review.started_at))}, longer than the usual ${span(typical)}`
+                    : late ? `${span(Date.now() - new Date(review.started_at))}, usually ${span(typical)}`
                     : `about ${span(eta - Date.now())} left`));
             }
             const left = Math.min(status.waiting, status.reviews_left_today);
