@@ -89,7 +89,21 @@ subtest "a run in its review step" => sub {
     is $status->{last_review}, { number => 8, reviewed_at => "2026-12-10T12:10:00Z" },
       "the newest finished review";
     is $status->{github_check}{queued}, 2;
-    is $status->{unrated}, 3, "reviewed revisions without an impact rating";
+    is $status->{unrated},              3, "reviewed revisions without an impact rating";
+    is $status->{unfiltered},           0, "reviews without low findings need no filter";
+};
+
+subtest "a running filter" => sub {
+    my $dir = $state->child(qw( reviews 9 zzz ));
+    write_json( $dir->child("review.json"), { findings => [ { severity => "low" } ] } );
+    is pipeline_status($config)->{unfiltered}, 1;
+    write_json( $dir->child("filter.json"),
+        { status => "running", last_attempt_at => "2026-12-10T13:01:00Z", attempts => 1 } );
+    my $status = pipeline_status($config);
+    is [ $status->{reviews_running}[1]->@{qw( kind number eta )} ], [ "filter", 9, undef ];
+    is $status->{waiting},    2, "doesn't count as a waiting review";
+    is $status->{unfiltered}, 0, "and no longer as one to filter";
+    $dir->child("filter.json")->remove;
 };
 
 subtest "a running impact rating" => sub {

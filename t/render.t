@@ -115,8 +115,11 @@ subtest "pages and the index" => sub {
     like $prompt_page, qr/<p>You are reviewing a pull request to perl5/,
       "the prompt page shows the prompt as rendered Markdown";
     like $prompt_page, qr/&quot;Read\(\.\/pr\.md\)&quot;/, "and the permissions, escaped";
+    like $prompt_page, qr/<h2>The Filter<\/h2>.*<p>You are editing a review/s, "the filter prompt";
     like $prompt_page, qr/<h2>The Impact Rating<\/h2>.*<p>You are rating a pull request/s,
       "and the impact prompt";
+    is [ $prompt_page =~ m{<a href="[^"]+/commits/main/([\w-]+\.md)">}g ],
+      [qw( prompt.md filter-prompt.md impact-prompt.md )], "each with a link to its history";
     like $out->child("index.html")->slurp_utf8, qr{<a href="prompt.html">prompt page</a>},
       "the index links the prompt page";
     like $out->child(qw( pr 2.html ))->slurp_utf8, qr{<a href="\.\./prompt.html">},
@@ -226,6 +229,23 @@ qr{<p class="verdict">Needs work\.</p>\n<p class="impact"><strong>Impact 8/10, a
       "that script is allowed by its hash";
 };
 
+subtest "findings that the filter dropped are left out everywhere" => sub {
+    my $dir = tempdir;
+    my $out = tempdir;
+    add_review( $dir, 3, "ddd", "2026-12-01T00:00:00Z", $review );
+    write_json( $dir->child(qw( reviews 3 ddd filter.json )),
+        { dropped => [ { number => 3, reason => "R" } ], verdict => "Fix the build first." } );
+    my $config_file = $dir->child("config.json");
+    write_json( $config_file, { state_dir => "$dir", out_dir => "$out", repo_files() } );
+    render_all( load_config($config_file) );
+    my $row = read_json( $out->child("index.json") )->[0];
+    is $row->{counts}{code}, 1,                      "in the counts";
+    is $row->{merge_score},  178,                    "in the score";
+    is $row->{verdict},      "Fix the build first.", "in the verdict";
+    my $page = $out->child(qw( pr 3.html ))->slurp_utf8;
+    is [ $page =~ /<\/span>(One|Two)\./g ], ["One"], "and on the page";
+};
+
 subtest "expiry warnings show on every page and in status.json" => sub {
     my $dir = tempdir;
     my $out = tempdir;
@@ -269,6 +289,7 @@ sub repo_files () {
     return (
         prompt          => "$FindBin::Bin/../prompt.md",
         claude_settings => "$FindBin::Bin/../deploy/claude-settings.json",
+        filter_prompt   => "$FindBin::Bin/../filter-prompt.md",
         impact_prompt   => "$FindBin::Bin/../impact-prompt.md",
     );
 }

@@ -12,6 +12,7 @@ use Text::Wrap ();
 use Perl5Scanner::Expiry qw( expiry_items expiry_warnings );
 use Perl5Scanner::Files qw( read_json write_json now_iso );
 use Perl5Scanner::Review '%categories';
+use Perl5Scanner::Review::Filter 'filtered_review';
 
 our @EXPORT_OK = qw( markdown_html count_findings collect_reports render_all );
 
@@ -77,7 +78,8 @@ sub count_findings ($review) {
 Returns one hashref per reviewed pull request, newest pull request first: its
 C<prs.json> data, size and author name from its queue entry, and C<revisions>,
 newest first, each with sha, status, timestamps, model, cost, blead commit,
-review and counts.
+review and counts, both without the findings that
+L<the filter|Perl5Scanner::Review::Filter> dropped.
 
 =cut
 
@@ -110,7 +112,8 @@ sub collect_reports ($config) {
 
 sub revision ($dir) {
     my $meta   = read_json( $dir->child("meta.json"), {} );
-    my $review = read_json( $dir->child("review.json") );
+    my $review = filtered_review( read_json( $dir->child("review.json") ),
+        read_json( $dir->child("filter.json"), {} ) );
     return {
         sha         => $dir->basename,
         status      => $meta->{status}      // "reviewed",
@@ -409,6 +412,7 @@ my $script = <<~'END';
             element.title = title;
             return element;
         };
+        const kinds = { review: "Reviewing", filter: "Filtering", impact: "Rating impact" };
         const show = () => {
             if (!status) return;
             const run = status.run, check = status.github_check, typical = status.typical_review_seconds * 1000;
@@ -427,7 +431,7 @@ my $script = <<~'END';
             }
             for (const review of status.reviews_running) {
                 const eta = review.eta ? new Date(review.eta) : null, late = eta && eta < Date.now();
-                items.push(item(review.kind === "impact" ? "Rating impact" : "Reviewing", titled(`#${review.number} ${review.title ?? ""}`, review.title ?? ""),
+                items.push(item(kinds[review.kind], titled(`#${review.number} ${review.title ?? ""}`, review.title ?? ""),
                     !eta ? `started ${ago(review.started_at)}`
                     : late ? `${span(Date.now() - new Date(review.started_at))}, usually ${span(typical)}`
                     : `about ${span(eta - Date.now())} left`));
@@ -438,8 +442,10 @@ my $script = <<~'END';
                     [left < status.waiting ? `${left} within today's limit` : "",
                      status.typical_review_seconds && run.state === "running" && left
                         ? `done around ${clock(new Date(Date.now() + left * typical))}` : ""].filter(Boolean).join(", ")));
+            if (status.unfiltered)
+                items.push(item("Filter", `${status.unfiltered} to filter`, "after the reviews"));
             if (status.unrated)
-                items.push(item("Impact", `${status.unrated} to rate`, "after the reviews"));
+                items.push(item("Impact", `${status.unrated} to rate`, "after the filter"));
             if (status.last_review)
                 items.push(item("Last review", `#${status.last_review.number}`, ago(status.last_review.reviewed_at)));
             pipeline.querySelector("ul.github").replaceChildren(...github);
@@ -523,9 +529,9 @@ sub intro ( $config, $root, @revisions ) {
     <p>These reports are written by ${\ h( $writers || "an LLM" ) } from each pull request's description, commits,
     discussion and diff, with read access to a checkout of blead. They may be wrong, and nothing in them is
     a requirement of the Perl project: use them or ignore them as you see fit.</p>
-    <p><strong>Prompt:</strong> every review is written from the same prompt, and every impact rating from
-    a second one. They are shown in full, together with what Claude Code is allowed to read, on the
-    <a href="${root}prompt.html">prompt page</a>.</p>
+    <p><strong>Prompt:</strong> every review is written from the same prompt. A second one leaves out findings
+    that ask for nothing, and a third one rates the impact. They are shown in full, together with what
+    Claude Code is allowed to read, on the <a href="${root}prompt.html">prompt page</a>.</p>
     </div>
     <div class="legend">
     <p><strong>Categories</strong> <span class="legend-grid">$legend</span></p>
@@ -733,6 +739,7 @@ sub high_impact ($report) { ( $report->{revisions}[0]{impact}{impact} // 0 ) >= 
 
 sub prompt_page ($config) {
     my $prompt   = markdown_html( path( $config->{prompt} )->slurp_utf8 );
+    my $filter   = markdown_html( path( $config->{filter_prompt} )->slurp_utf8 );
     my $impact   = markdown_html( path( $config->{impact_prompt} )->slurp_utf8 );
     my $settings = h( path( $config->{claude_settings} )->slurp_utf8 );
     my $code     = h( $config->{code_url} );
@@ -752,18 +759,27 @@ sub prompt_page ($config) {
     number, title, author, size, commits, description and discussion, and <code>pr.diff</code>, its full
     diff. In the prompt, <code>{{blead_sha}}</code> and <code>{{checkout_dir}}</code> are replaced by the
     blead commit and the path of a read-only checkout of blead. The command is:</p>
-    <pre><code>timeout $config->{review_timeout} claude -p "&lt;the prompt&gt;" --model $model --output-format json --settings claude-settings.json</code></pre>
-    <p>The answer is checked against the JSON shape the prompt asks for and rendered with all HTML
-    removed.</p>
+    <pre><code>timeout $config->{review_timeout} claude -p "&lt;the prompt&gt;" --model $model --output-format json --settings claude-settings.json --json-schema "&lt;the schema&gt;"</code></pre>
+    <p>The schema describes the JSON that the prompt asks for, so that Claude Code returns the answer in
+    that shape. The answer is rendered with all HTML removed.</p>
     <h2>What Claude Code may do</h2>
     <p>These settings let it read the two files and the blead checkout, and nothing else: it can't run
     commands, write files or reach the network.</p>
     <pre><code>$settings</code></pre>
     </aside>
     </div>
+    <h2>The Filter</h2>
+    <p>After the review, Claude Code runs a second time, with the same settings and command but this
+    prompt, and decides which findings of severity <code>low</code> ask for nothing.
+    <code>{{report}}</code> is replaced by the review, with its findings numbered. The pages show the review
+    without the dropped findings, and with the new verdict if any were dropped.
+    <a href="$code/commits/main/filter-prompt.md">Its history</a> is on GitHub.</p>
+    <div class="prompt-text">
+    $filter
+    </div>
     <h2>The Impact Rating</h2>
-    <p>After the review, Claude Code runs a second time in the same directory, with the same settings and
-    command but this prompt, and rates how much people who use Perl would care about the pull request.
+    <p>At the end, Claude Code runs a third time in the directory of the review, with the same settings
+    and command but this prompt, and rates how much people who use Perl would care about the pull request.
     <a href="$code/commits/main/impact-prompt.md">Its history</a> is on GitHub.</p>
     <div class="prompt-text">
     $impact

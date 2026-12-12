@@ -8,6 +8,7 @@ use Path::Tiny 'path';
 use Time::Piece;
 use Perl5Scanner::Files qw( read_json write_json now_iso );
 use Perl5Scanner::Review qw( pending_reviews reviews_started_today );
+use Perl5Scanner::Review::Filter 'pending_filters';
 use Perl5Scanner::Review::Impact 'pending_impacts';
 
 our @EXPORT_OK = qw( pipeline_status write_pipeline_status );
@@ -27,11 +28,12 @@ Perl5Scanner::Pipeline - what the pipeline is doing, for the status panel on the
 
 Returns a hashref with C<run> (the phase file that C<deploy/run> writes into
 the state directory), C<github_check> (written by C<bin/fetch>),
-C<reviews_running> (each with C<kind>, C<review> or C<impact>, number, title,
-C<started_at> and, for reviews, C<eta>), C<waiting> (revisions queued but not
-being reviewed), C<unrated> (reviewed revisions without an impact rating, not
-counting one being rated), C<reviews_left_today>,
-C<typical_review_seconds> (the median of the last 30 finished reviews),
+C<reviews_running> (each with C<kind>, C<review>, C<filter> or C<impact>,
+number, title, C<started_at> and, for reviews, C<eta>), C<waiting> (revisions
+queued but not being reviewed), C<unfiltered> and C<unrated> (reviewed revisions
+whose findings weren't filtered or that have no impact rating, not counting one
+being worked on), C<reviews_left_today>, C<typical_review_seconds> (the median
+of the last 30 finished reviews),
 C<last_review> (number and C<reviewed_at> of the newest finished review, or
 undef) and C<schedule_minutes>.
 
@@ -43,7 +45,8 @@ sub pipeline_status ($config) {
     my $typical   = typical_review_seconds($state_dir);
     my @running   = ( $run->{state} eq "running" and ( $run->{phase} // "" ) eq "review" )         #
       ? running_reviews( $state_dir, $typical ) : ();
-    my $rating     = grep $_->{kind} eq "impact", @running;
+    my %running = ( review => 0, filter => 0, impact => 0 );
+    $running{ $_->{kind} }++ for @running;
     my $left_today = $config->{max_reviews_per_day} - reviews_started_today($config);
     return {
         generated_at           => now_iso(),
@@ -51,8 +54,9 @@ sub pipeline_status ($config) {
         run                    => $run,
         github_check           => read_json( $state_dir->child("fetch.json") ),
         reviews_running        => \@running,
-        waiting                => pending_reviews($config) - ( @running - $rating ),
-        unrated                => pending_impacts($config) - $rating,
+        waiting                => pending_reviews($config) - $running{review},
+        unfiltered             => pending_filters($config) - $running{filter},
+        unrated                => pending_impacts($config) - $running{impact},
         reviews_left_today     => $left_today < 0 ? 0 : $left_today,
         typical_review_seconds => $typical,
         last_review            => last_review($state_dir),
@@ -92,12 +96,15 @@ sub duration ($meta) {
 
 sub epoch ($iso) { Time::Piece->strptime( $iso, "%Y-%m-%dT%H:%M:%SZ" )->epoch }
 
+my %kind_of_file =
+  ( "meta.json" => "review", "filter.json" => "filter", "impact.json" => "impact" );
+
 sub running_reviews ( $state_dir, $typical ) {
     my @running;
-    for my $file ( all_meta_files($state_dir), revision_files( $state_dir, "impact.json" ) ) {
+    for my $file ( map revision_files( $state_dir, $_ ), qw( meta.json filter.json impact.json ) ) {
         my $meta = read_json($file);
         next if ( $meta->{status} // "" ) ne "running";
-        my $kind = $file->basename eq "impact.json" ? "impact" : "review";
+        my $kind = $kind_of_file{ $file->basename };
         my ( $sha_dir, $number ) = ( $file->parent, $file->parent->parent->basename );
         my $pull =
           read_json( $state_dir->child( queue => $number, $sha_dir->basename, "pr.json" ), {} );

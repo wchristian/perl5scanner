@@ -30,6 +30,7 @@ my %config_defaults = (
     out_dir                  => "/out",
     base_url                 => "http://localhost",
     prompt                   => "/opt/perl5scanner/prompt.md",
+    filter_prompt            => "/opt/perl5scanner/filter-prompt.md",
     impact_prompt            => "/opt/perl5scanner/impact-prompt.md",
     claude_settings          => "/opt/perl5scanner/deploy/claude-settings.json",
     model                    => "opus",
