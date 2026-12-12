@@ -213,10 +213,10 @@ subtest "pages and the index" => sub {
     like $index_html,
 qr{data-sort="188" style="--badness: 71%">188</td><td class="n faded big-impact" data-sort="8" title="8/10: a large part of Perl users&#10;&#10;Fixes `&lt;b&gt;` for &quot;everyone&quot;, in every program that&#10;prints bold text\." style="--ink: 100%; --strength: 100%">8<span class="of">/10</span></td>},
 "and the impact out of 10 after the score, with its band and the reason in short lines on hover";
-    like $index_html, qr{from 0 \(nobody would notice\) to 10 \(almost every Perl user\)</p>},
+    like $index_html, qr{from 0\s\(nobody would notice\) to 10 \(almost everyone would\)\.</p>},
       "the legend names both ends of the scale";
     like $index_html,
-qr{title="how much people who use Perl would care, from 0 to 10:&#10;0: nobody would notice&#10;1&ndash;2: },
+qr{title="how much Perl users would care, from 0 to 10:&#10;0: nobody would notice&#10;1&ndash;2: },
       "and so does the column head";
     like $index_html, qr{>17</td><td class="n zero" data-sort="-1">},
       "pull requests without a rating sort below 0";

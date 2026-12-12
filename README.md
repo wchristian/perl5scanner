@@ -5,7 +5,7 @@ LLM review reports for pull requests to [Perl/perl5](https://github.com/Perl/per
 The perl5 AI policy lets only people post on the project, and only text that doesn't read as LLM output. This tool keeps the LLM away from every post button:
 
 1. **fetch** (Perl) saves the first post, commit messages and diff of each new pull request revision.
-2. **review** runs Claude Code on those files. It may read them and nothing else: no shell, no network, no file writes, no GitHub token. Its answer is the report. A second run with the same limits drops `low` findings that ask for nothing, such as a missing test where none is possible, and a third one rates from 0 to 10 how much people who use Perl would care about the pull request.
+2. **review** runs Claude Code on those files. It may read them and nothing else: no shell, no network, no file writes, no GitHub token. Its answer is the report. A second run with the same limits drops `low` findings that ask for nothing, such as a missing test where none is possible, and a third one rates from 0 to 10 how much Perl users would care about the pull request.
 3. **render** (Perl) turns the reports into static web pages and an index. LLM text goes through CommonMark's safe mode, which drops raw HTML and unsafe links, and every page has a Content-Security-Policy that allows no script, except the index's own sorting script, allowed by its hash.
 4. **post** (Perl) posts one fixed comment per pull request with the link to its report. It never posts LLM text. It only records dry runs until `post_enabled` is set.
 

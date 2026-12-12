@@ -296,7 +296,7 @@ my $style = <<~'END';
     .sev { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; margin-right: 6px; }
     .sev.high { color: var(--high); } .sev.med { color: var(--med); } .sev.low { color: var(--low); }
     .intro .sev { margin-right: 0; }
-    main .legend p { margin: 0 0 10px; break-inside: avoid; text-align: left; }
+    main .legend p { margin: 0 0 10px; break-inside: avoid; text-align: left; hyphens: manual; }
     .legend strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
     .legend-grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; justify-items: start; gap: 4px 8px; }
     .legend-grid .tag { margin: 0; white-space: nowrap; padding: 1px 8px; border-radius: 999px; color: var(--card); background: var(--cat); }
@@ -536,11 +536,11 @@ sub intro ( $config, $root, @revisions ) {
     <div class="legend">
     <p><strong>Categories</strong> <span class="legend-grid">$legend</span></p>
     <p><strong>Severity</strong> <span class="sev high">high</span> <span class="sev med">med</span>
-    <span class="sev low">low</span><br>how much a finding matters, in the LLM's judgment</p>
-    <p><strong>Score</strong> work left before merging, from the findings and the size of the diff:
-    sort the table by it to see the pull requests closest to mergeable first</p>
-    <p><strong>Impact</strong> how much people who use Perl would care about the change, in the LLM's
-    judgment, from 0 (nobody would notice) to 10 (almost every Perl user)</p>
+    <span class="sev low">low</span><br>How much the LLM thinks a finding matters.</p>
+    <p><strong>Score</strong> The work left before merging, estimated from the findings and the size of
+    the diff. Lower is closer to mergeable.</p>
+    <p><strong>Impact</strong> How much the LLM thinks Perl users would care about the change, from 0
+    (nobody would notice) to 10 (almost everyone would).</p>
     </div>
     </div>
     <div class="source">
@@ -691,7 +691,7 @@ sub index_page ( $config, @reports ) {
     my $heads = join "", map column_head($_), @category_order;
     my $score_title =
       "work left before merging, from the findings and the diff size: lower is closer to mergeable";
-    my $impact_title = join "&#10;", "how much people who use Perl would care, from 0 to 10:",
+    my $impact_title = join "&#10;", "how much Perl users would care, from 0 to 10:",
       map "$_->[0]: $_->[1]", @impact_scale;
     return page( "LLM Reviews of Perl5 Pull Requests", <<~"END" );
     <h1>LLM Reviews of Perl5 Pull Requests</h1>
@@ -779,7 +779,7 @@ sub prompt_page ($config) {
     </div>
     <h2>The Impact Rating</h2>
     <p>At the end, Claude Code runs a third time in the directory of the review, with the same settings
-    and command but this prompt, and rates how much people who use Perl would care about the pull request.
+    and command but this prompt, and rates how much Perl users would care about the pull request.
     <a href="$code/commits/main/impact-prompt.md">Its history</a> is on GitHub.</p>
     <div class="prompt-text">
     $impact
