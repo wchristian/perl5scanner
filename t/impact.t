@@ -18,8 +18,7 @@ $bin->child("claude")->spew_raw(<<~'END');
     print $args join( "\n", @ARGV ), "\n";
     my $seen = join " ", grep -e, qw( pr.md pr.diff );
     my $answer = $ENV{FAKE_CLAUDE_ANSWER} // qq({"impact":6,"reason":"Saw $seen"});
-    $answer =~ s/(["\\])/\\$1/g;
-    print qq({"type":"result","is_error":false,"result":"$answer","total_cost_usd":0.1,)
+    print qq({"type":"result","is_error":false,"structured_output":$answer,"total_cost_usd":0.1,)
       . qq("modelUsage":{"claude-opus-5-5":{"outputTokens":90}}}\n);
     END
 $bin->child("claude")->chmod(0755);
@@ -92,6 +91,7 @@ subtest "a rating runs Claude Code in the review's directory" => sub {
     my $args = $dir->child(qw( reviews 3 head3 args.txt ))->slurp_utf8;
     like $args, qr/^Rate it, see \/blead\.$/m,       "with the impact prompt";
     like $args, qr/^--settings\n\/settings\.json$/m, "and the review's settings";
+    like $args, qr/^--json-schema\n\{.*"impact"/m,   "and a schema for the answer";
     is [ pending_impacts($config) ], [], "and isn't rated again";
 };
 
@@ -122,26 +122,33 @@ subtest "an answer in the wrong shape counts as a failed rating" => sub {
       [ "failed", "impact is not a whole number from 0 to 10", undef ];
 };
 
-subtest "parse_impact accepts a fenced answer" => sub {
-    is [ parse_impact(qq(Here:\n```json\n{"impact": 10, "reason": "R"}\n```\n)) ],
-      [ { impact => 10, reason => "R" } ];
+subtest "parse_impact accepts 10" => sub {
+    my %answer = ( impact => 10, reason => "R" );
+    is [ parse_impact( \%answer ) ], [ \%answer ];
 };
 
 subtest "parse_impact accepts 0" => sub {
-    is [ parse_impact('{"impact":0,"reason":"R"}') ], [ { impact => 0, reason => "R" } ];
+    my %answer = ( impact => 0, reason => "R" );
+    is [ parse_impact( \%answer ) ], [ \%answer ];
 };
 
 subtest "parse_impact rejects fractions" => sub {
-    is [ parse_impact('{"impact":5.5,"reason":"R"}') ],
-      [ undef, "impact is not a whole number from 0 to 10" ];
+    my %answer = ( impact => 5.5, reason => "R" );
+    is [ parse_impact( \%answer ) ], [ undef, "impact is not a whole number from 0 to 10" ];
 };
 
 subtest "parse_impact rejects a missing impact" => sub {
-    is [ parse_impact('{"reason":"R"}') ], [ undef, "impact is not a whole number from 0 to 10" ];
+    my %answer = ( reason => "R" );
+    is [ parse_impact( \%answer ) ], [ undef, "impact is not a whole number from 0 to 10" ];
 };
 
 subtest "parse_impact rejects a reason that isn't a string" => sub {
-    is [ parse_impact('{"impact":3,"reason":["R"]}') ], [ undef, "reason is not a string" ];
+    my %answer = ( impact => 3, reason => ["R"] );
+    is [ parse_impact( \%answer ) ], [ undef, "reason is not a string" ];
+};
+
+subtest "parse_impact rejects a missing answer" => sub {
+    is [ parse_impact(undef) ], [ undef, "no structured answer" ];
 };
 
 done_testing;

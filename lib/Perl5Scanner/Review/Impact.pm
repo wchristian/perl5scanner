@@ -4,12 +4,21 @@ use experimental qw( signatures postderef );
 
 use Exporter 'import';
 use Feature::Compat::Try;
-use Cpanel::JSON::XS 'decode_json';
+use Cpanel::JSON::XS qw( decode_json encode_json );
 use Path::Tiny 'path';
 use Perl5Scanner::Files qw( read_json write_json now_iso );
-use Perl5Scanner::Review qw( pr_markdown fill_prompt json_answer run_in_dir main_model );
+use Perl5Scanner::Review qw( pr_markdown fill_prompt run_in_dir main_model );
 
 our @EXPORT_OK = qw( pending_impacts assess_impact parse_impact );
+
+my %answer_schema = (
+    type       => "object",
+    required   => [qw( impact reason )],
+    properties => {
+        impact => { type => "integer", minimum => 0, maximum => 10 },
+        reason => { type => "string" },
+    },
+);
 
 =head1 NAME
 
@@ -77,6 +86,7 @@ sub assess_impact ( $config, $pending ) {
         "--model"         => $config->{model},
         "--output-format" => "json",
         "--settings"      => $config->{claude_settings},
+        "--json-schema"   => encode_json( \%answer_schema ),
     );
     record_impact( $impact, $exit, $output );
     write_json( $file, $impact );
@@ -94,8 +104,8 @@ sub record_impact ( $impact, $exit, $output ) {
     $impact->{cost_usd}  = $result->{total_cost_usd};
     $impact->{model_id}  = main_model( $result->{modelUsage} // {} );
     $impact->{status}    = "failed";
-    return if $exit or $result->{is_error} or not length( $result->{result} // "" );
-    my ( $rating, $error ) = parse_impact( $result->{result} );
+    return if $exit or $result->{is_error};
+    my ( $rating, $error ) = parse_impact( $result->{structured_output} );
     if ($error) { $impact->{error} = $error; return }
     $impact->%* = ( $impact->%*, $rating->%*, status => "rated", rated_at => now_iso() );
     delete $impact->{error};
@@ -104,17 +114,16 @@ sub record_impact ( $impact, $exit, $output ) {
 
 =head2 parse_impact
 
-    my ( $rating, $error ) = parse_impact($text);
+    my ( $rating, $error ) = parse_impact( $result->{structured_output} );
 
-Takes the JSON object out of Claude's answer and checks that C<impact> is a
-whole number from 0 to 10 and C<reason> a string. Returns C<impact> and
-C<reason> as a hashref, or undef and an error message.
+Checks that in Claude's decoded answer C<impact> is a whole number from 0 to 10
+and C<reason> a string. Returns C<impact> and C<reason> as a hashref, or undef
+and an error message.
 
 =cut
 
-sub parse_impact ($text) {
-    my ( $data, $error ) = json_answer($text);
-    return ( undef, $error ) if $error;
+sub parse_impact ($data) {
+    return ( undef, "no structured answer" ) if ref $data ne "HASH";
     my ( $impact, $reason ) = $data->@{qw( impact reason )};
     return ( undef, "impact is not a whole number from 0 to 10" )
       if ref( $impact // [] )

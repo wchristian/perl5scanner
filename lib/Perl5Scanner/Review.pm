@@ -4,13 +4,13 @@ use experimental qw( signatures postderef );
 
 use Exporter 'import';
 use Feature::Compat::Try;
-use Cpanel::JSON::XS 'decode_json';
+use Cpanel::JSON::XS qw( decode_json encode_json );
 use Path::Tiny 'path';
 use POSIX ();
 use Perl5Scanner::Files qw( read_json write_json now_iso today );
 
 our @EXPORT_OK = qw( pending_reviews reviews_started_today review_entry pr_markdown parse_review
-  fill_prompt json_answer run_in_dir main_model %categories );
+  fill_prompt run_in_dir main_model %categories );
 
 =head1 NAME
 
@@ -25,8 +25,8 @@ Each review happens in C<reviews/E<lt>numberE<gt>/E<lt>shaE<gt>/> under the stat
 directory, which holds only C<pr.md> (metadata, commits, description and
 discussion) and C<pr.diff>. Claude Code runs there with the settings file from
 the configuration, which allows nothing but reading files in that directory and
-in the blead checkout. Its answer must be the JSON object described in the
-prompt; L</parse_review> checks it, and it becomes C<review.json>. C<meta.json>
+in the blead checkout. Claude Code makes sure that its answer fits a JSON schema;
+L</parse_review> checks it again, and it becomes C<review.json>. C<meta.json>
 records attempts, status, cost, permission denials and the blead commit, and
 C<claude.json> the raw output.
 
@@ -41,6 +41,29 @@ our %categories = (
     contributor => "for the contributor",
 );
 my %severities = map +( $_ => 1 ), qw( high med low );
+
+my %finding_fields = (
+    category => { type => "string", enum => [ sort keys %categories ] },
+    severity => { type => "string", enum => [ sort keys %severities ] },
+    checked  => { type => "boolean" },
+    text     => { type => "string" },
+);
+my %answer_schema = (
+    type       => "object",
+    required   => [qw( summary verdict findings )],
+    properties => {
+        summary  => { type => "string" },
+        verdict  => { type => "string" },
+        findings => {
+            type  => "array",
+            items => {
+                type       => "object",
+                required   => [ sort keys %finding_fields ],
+                properties => \%finding_fields,
+            },
+        },
+    },
+);
 
 =head2 pending_reviews
 
@@ -121,6 +144,7 @@ sub review_entry ( $config, $pending ) {
         "--model"         => $config->{model},
         "--output-format" => "json",
         "--settings"      => $config->{claude_settings},
+        "--json-schema"   => encode_json( \%answer_schema ),
     );
     record_result( $dir, $meta, $exit, $output );
     write_json( $dir->child("meta.json"), $meta );
@@ -152,8 +176,8 @@ sub record_result ( $dir, $meta, $exit, $output ) {
     $meta->{permission_denials} = $result->{permission_denials} // [];
     $meta->{model_id}           = main_model( $result->{modelUsage} // {} );
     $meta->{status}             = "failed";
-    return if $exit or $result->{is_error} or not length( $result->{result} // "" );
-    my ( $review, $error ) = parse_review( $result->{result} );
+    return if $exit or $result->{is_error};
+    my ( $review, $error ) = parse_review( $result->{structured_output} );
     if ($error) { $meta->{error} = $error; return }
     write_json( $dir->child("review.json"), $review );
     $meta->@{qw( status reviewed_at )} = ( "reviewed", now_iso() );
@@ -163,19 +187,17 @@ sub record_result ( $dir, $meta, $exit, $output ) {
 
 =head2 parse_review
 
-    my ( $review, $error ) = parse_review($text);
+    my ( $review, $error ) = parse_review( $result->{structured_output} );
 
-Takes the JSON object out of Claude's answer, even if it is wrapped in a code
-fence, and checks its shape: C<summary> and C<verdict> strings and a
-C<findings> list of objects with a known C<category> and C<severity>, a C<text>
-string and an optional boolean C<checked>. Returns the cleaned-up review, or
-undef and an error message.
+Checks the shape of Claude's decoded answer: C<summary> and C<verdict> strings
+and a C<findings> list of objects with a known C<category> and C<severity>, a
+C<text> string and an optional boolean C<checked>. Returns the cleaned-up
+review, or undef and an error message.
 
 =cut
 
-sub parse_review ($text) {
-    my ( $data, $error ) = json_answer($text);
-    return ( undef, $error ) if $error;
+sub parse_review ($data) {
+    return ( undef, "no structured answer" ) if ref $data ne "HASH";
     for my $key (qw( summary verdict )) {
         return ( undef, "$key is not a string" ) if ref( $data->{$key} // [] );
     }
@@ -196,25 +218,6 @@ sub parse_review ($text) {
           };
     }
     return { summary => $data->{summary}, verdict => $data->{verdict}, findings => \@findings };
-}
-
-=head2 json_answer
-
-    my ( $data, $error ) = json_answer($text);
-
-Takes the JSON object out of Claude's answer, even if it is wrapped in a code
-fence, and decodes it. Returns the object, or undef and an error message.
-
-=cut
-
-sub json_answer ($text) {
-    my ($json) = $text =~ /(\{.*\})/s;
-    return ( undef, "no JSON object in the answer" ) if not $json;
-    my $data;
-    try { $data = Cpanel::JSON::XS->new->decode($json) }
-    catch ($error) { return ( undef, "answer is not valid JSON: $error" ) }
-    return ( undef, "answer is not a JSON object" ) if ref $data ne "HASH";
-    return $data;
 }
 
 sub claude_code_version () {

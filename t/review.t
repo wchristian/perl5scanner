@@ -20,11 +20,9 @@ $bin->child("claude")->spew_raw(<<~'END');
     print $args join( "\n", @ARGV ), "\n";
     my $seen = join " ", grep -e, qw( pr.md pr.diff );
     my $answer = $ENV{FAKE_CLAUDE_ANSWER}
-      // qq(Here it is:\n```json\n{"summary":"Saw $seen","verdict":"Fine.","findings":)
-      . qq([{"category":"test","severity":"med","checked":true,"text":"No test."}]}\n```\n);
-    $answer =~ s/(["\\])/\\$1/g;
-    $answer =~ s/\n/\\n/g;
-    print qq({"type":"result","is_error":false,"result":"$answer",)
+      // qq({"summary":"Saw $seen","verdict":"Fine.","findings":)
+      . qq([{"category":"test","severity":"med","checked":true,"text":"No test."}]});
+    print qq({"type":"result","is_error":false,"structured_output":$answer,)
       . qq("total_cost_usd":0.25,"permission_denials":[{"tool_name":"Bash"}],)
       . qq("modelUsage":{"claude-haiku-5-5":{"outputTokens":40},"claude-opus-5-5":{"outputTokens":900}}}\n);
     END
@@ -70,9 +68,9 @@ sub state_with_queue ( $dir, @numbers ) {
     return load_config($config_file);
 }
 
-sub finding_json ( $category, $severity ) {
-    return qq({"summary":"S","verdict":"V","findings":)    #
-      . qq([{"category":"$category","severity":"$severity","text":"T"}]});
+sub answer_with ( $category, $severity ) {
+    my %finding = ( category => $category, severity => $severity, text => "T" );
+    return { summary => "S", verdict => "V", findings => [ \%finding ] };
 }
 
 subtest "pending reviews come newest first" => sub {
@@ -122,7 +120,8 @@ subtest "a review runs Claude Code in a directory with only the pull request's f
       };
     my $args = $review_dir->child("args.txt")->slurp_utf8;
     like $args, qr/^--settings\n\/settings\.json$/m;
-    like $args, qr/^Read \/blead at bleadsha\.$/m, "the prompt names the blead checkout";
+    like $args, qr/^--json-schema\n\{.*"findings"/m, "the answer has to fit a schema";
+    like $args, qr/^Read \/blead at bleadsha\.$/m,   "the prompt names the blead checkout";
     is reviews_started_today($config), 1;
 };
 
@@ -135,12 +134,12 @@ subtest "a failed run is recorded and retried later" => sub {
     is [ map $_->{number}, pending_reviews($config) ], [3];
 };
 
-subtest "an answer in the wrong shape counts as a failed run" => sub {
+subtest "a missing answer counts as a failed run" => sub {
     my $dir    = tempdir;
     my $config = state_with_queue( $dir, 3 );
-    local $ENV{FAKE_CLAUDE_ANSWER} = "## Summary\nJust Markdown.\n";
+    local $ENV{FAKE_CLAUDE_ANSWER} = "null";
     my $meta = review_entry( $config, pending_reviews($config) );
-    is [ $meta->@{qw( status error )} ], [ "failed", "no JSON object in the answer" ];
+    is [ $meta->@{qw( status error )} ], [ "failed", "no structured answer" ];
     ok !$dir->child(qw( reviews 3 head3 review.json ))->exists;
 };
 
@@ -175,7 +174,7 @@ subtest "diffs GitHub refused to send get a note, too" => sub {
 };
 
 subtest "parse_review accepts a well-formed answer" => sub {
-    my ( $review, $error ) = parse_review( finding_json( "stopper", "high" ) );
+    my ( $review, $error ) = parse_review( answer_with( "stopper", "high" ) );
     is $error, undef;
     is $review,
       {
@@ -185,25 +184,22 @@ subtest "parse_review accepts a well-formed answer" => sub {
       };
 };
 
-subtest "parse_review takes the decoded text Claude Code's output holds" => sub {
-    my ($review) = parse_review( finding_json( "code", "low" ) =~ s/"T"/"a \x{2014} b"/r );
-    is $review->{findings}[0]{text}, "a \x{2014} b";
+subtest "parse_review accepts an answer without findings" => sub {
+    my %answer = ( summary => "S", verdict => "V", findings => [] );
+    is [ parse_review( \%answer ) ], [ \%answer ];
 };
 
 subtest "parse_review rejects unknown categories" => sub {
-    is [ parse_review( finding_json( "x", "high" ) ) ], [ undef, "unknown category" ];
+    is [ parse_review( answer_with( "x", "high" ) ) ], [ undef, "unknown category" ];
 };
 
 subtest "parse_review rejects unknown severities" => sub {
-    is [ parse_review( finding_json( "code", "x" ) ) ], [ undef, "unknown severity" ];
+    is [ parse_review( answer_with( "code", "x" ) ) ], [ undef, "unknown severity" ];
 };
 
 subtest "parse_review rejects a missing findings list" => sub {
-    is [ parse_review('{"summary":"S","verdict":"V"}') ], [ undef, "findings is not a list" ];
-};
-
-subtest "parse_review rejects broken JSON" => sub {
-    like [ parse_review('{"summary": }') ], [ undef, qr/not valid JSON/ ];
+    my %answer = ( summary => "S", verdict => "V" );
+    is [ parse_review( \%answer ) ], [ undef, "findings is not a list" ];
 };
 
 subtest "pr.md lists the commits, the description and the discussion" => sub {
