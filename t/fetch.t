@@ -30,14 +30,58 @@ subtest "queues open non-draft pulls, newest first" => sub {
     is read_json( $dir->child("prs.json") )->{11}{state}, "open", "drafts still listed in prs.json";
 };
 
-subtest "queues each pull request once, even after new pushes" => sub {
+subtest "queues a pull request again after a push, but not after comments" => sub {
     my $dir    = tempdir;
     my $config = config_in($dir);
     my $github = FakeGitHub->new( pulls => [ FakeGitHub::fake_pull( number => 5 ) ] );
     fetch_pulls( github => $github, config => $config );
-    is [ fetch_pulls( github => $github, config => $config ) ], [], "nothing new on the second run";
+    $github->comment->{5} =
+      [ { user => { login => "k" }, created_at => "2026-12-05", body => "Hm" } ];
+    is [ fetch_pulls( github => $github, config => $config ) ], [], "nothing new after a comment";
     $github->pulls->[0]{head}{sha} = "newhead";
-    is [ fetch_pulls( github => $github, config => $config ) ], [], "a new head is not queued";
+    my ($entry) = fetch_pulls( github => $github, config => $config );
+    is [ $entry->@{qw( head_sha same_diff_as )} ], [ "newhead", undef ];
+};
+
+sub reviewed_pull ( $dir, $diff ) {
+    my $github =
+      FakeGitHub->new( pulls => [ FakeGitHub::fake_pull( number => 5 ) ], diffs => { 5 => $diff } );
+    fetch_pulls( github => $github, config => config_in($dir) );
+    $dir->child(qw( reviews 5 head5 review.json ))->touchpath;
+    write_json( $dir->child(qw( reviews 5 head5 meta.json )),
+        { reviewed_at => "2026-12-05T00:00:00Z" } );
+    return $github;
+}
+
+my $reviewed_diff =
+  "diff --git a/x b/x\nindex 1111..2222 100644\n\@\@ -10,2 +10,3 \@\@ sub x {\n+y\n";
+
+subtest "marks a new head as unchanged when only blob hashes and line numbers differ" => sub {
+    my $dir    = tempdir;
+    my $github = reviewed_pull( $dir, $reviewed_diff );
+    $github->pulls->[0]{head}{sha} = "rebased";
+    $github->diffs->{5} =
+      "diff --git a/x b/x\nindex 3333..4444 100644\n\@\@ -20,2 +20,3 \@\@ sub z {\n+y\n";
+    my ($entry) = fetch_pulls( github => $github, config => config_in($dir) );
+    is $entry->{same_diff_as}, "head5";
+};
+
+subtest "reviews a new head whose changes differ" => sub {
+    my $dir    = tempdir;
+    my $github = reviewed_pull( $dir, $reviewed_diff );
+    $github->pulls->[0]{head}{sha} = "changed";
+    $github->diffs->{5} = "$reviewed_diff+z\n";
+    my ($entry) = fetch_pulls( github => $github, config => config_in($dir) );
+    is $entry->{same_diff_as}, undef;
+};
+
+subtest "unchanged heads don't count against the cap" => sub {
+    my $dir    = tempdir;
+    my $github = reviewed_pull( $dir, $reviewed_diff );
+    $github->pulls->[0]{head}{sha} = "rebased";
+    push $github->pulls->@*, FakeGitHub::fake_pull( number => 4 );
+    my $config = config_in( $dir, max_new_per_run => 1 );
+    is queued_numbers( fetch_pulls( github => $github, config => $config ) ), [ 5, 4 ];
 };
 
 subtest "saves size, author name and the whole discussion, oldest first" => sub {

@@ -41,10 +41,15 @@ catch ($error) {
 }
 write_json( $state_dir->child("fetch.json"),
     { at => $checked_at, ok => 1, queued => scalar @queued } );
-print "queued #$_->{number} $_->{head_sha}" . ( $_->{too_large} ? " (diff too large)" : "" ) . "\n"
-  for @queued;
+print "queued #$_->{number} $_->{head_sha}" . queue_note($_) . "\n" for @queued;
 write_json( $state_dir->child("github_token.json"),
     { expires_on => $github->token_expires_on, checked_at => now_iso() } );
 exit if not pending_reviews($config);
 my $sha = update_checkout($config);
 write_json( $state_dir->child("blead.json"), { sha => $sha, updated_at => now_iso() } );
+
+sub queue_note ($entry) {
+    return " (same diff as the reviewed $entry->{same_diff_as}, not reviewed again)"
+      if $entry->{same_diff_as};
+    return $entry->{too_large} ? " (diff too large)" : "";
+}

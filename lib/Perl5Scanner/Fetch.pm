@@ -19,9 +19,12 @@ Perl5Scanner::Fetch - queue pull requests for review
 
     my @queued = fetch_pulls( github => $github, config => $config );
 
-Queues open, non-draft pull requests that were never queued before, newest
-first, until C<max_new_per_run> are waiting for review. Each pull request is
-reviewed once: later pushes and comments don't queue it again.
+Queues the head commits of open, non-draft pull requests that were never queued
+before, newest pull request first, until C<max_new_per_run> are waiting for
+review. So a push queues a pull request again, but new comments don't. When the
+new head's diff is the same as that of the last reviewed head, apart from
+C<index> lines and hunk headers, as after a rebase, C<same_diff_as> in its
+C<pr.json> names that head, and the new one isn't reviewed.
 
 A queue entry is C<queue/E<lt>numberE<gt>/E<lt>head shaE<gt>/pr.json> and
 C<pr.diff> under the state directory. C<pr.json> holds the pull request's
@@ -53,10 +56,11 @@ sub fetch_pulls (%args) {
     my $room = $config->{max_new_per_run} - pending_reviews($config);
     my @queued;
     for my $pull ( grep !$_->{draft}, @open ) {
-        last if @queued >= $room;
-        next if $state_dir->child( queue => $pull->{number} )->exists;
+        last if $room <= 0;
         my $dir = $state_dir->child( queue => $pull->{number}, $pull->{head}{sha} );
+        next if $dir->exists;
         push @queued, queue_pull( $github, $config, $users, $pull, $dir );
+        $room-- if not $queued[-1]{same_diff_as};
         $prs->{ $pull->{number} }{author_name} = $users->{ $pull->{user}{login} };
     }
 
@@ -105,6 +109,7 @@ sub queue_pull ( $github, $config, $users, $pull, $dir ) {
         diff_bytes    => defined $diff ? length $diff : undef,
         too_large     => $too_large    ? 1            : 0,
         omitted_files => $omitted,
+        same_diff_as  => same_diff_as( $config, $number, $diff ),
         commits       => [ map commit_summary($_), $github->pull_commits($number) ],
         discussion    => [ discussion( $github, $number ) ],
     );
@@ -125,6 +130,30 @@ sub reviewable_diff ( $github, $config, $pull ) {
         return ( $diff, [] );
     }
 }
+
+sub same_diff_as ( $config, $number, $diff ) {
+    return undef if not defined $diff;
+    my $state_dir = path( $config->{state_dir} );
+    return undef unless    #
+      my $sha = last_reviewed_head( $state_dir->child( reviews => $number ) );
+    my $old_diff = $state_dir->child( queue => $number, $sha, "pr.diff" );
+    return undef if not $old_diff->exists;
+    return code_changes( $old_diff->slurp_utf8 ) eq code_changes($diff) ? $sha : undef;
+}
+
+sub last_reviewed_head ($reviews) {
+    return undef if not $reviews->exists;
+    my %reviewed_at =
+      map +( $_->basename => read_json( $_->child("meta.json"), {} )->{reviewed_at} ),
+      grep $_->child("review.json")->exists, $reviews->children;
+    my ($newest) =
+      sort { ( $reviewed_at{$b} // "" ) cmp( $reviewed_at{$a} // "" ) } keys %reviewed_at;
+    return $newest;
+}
+
+# Leaves out index lines and hunk headers, because a rebase changes their blob
+# hashes and line numbers even when the pull request's own changes stay the same.
+sub code_changes ($diff) { $diff =~ s/^(?:index .*\n|\@\@ .*)//mgr }
 
 sub commit_summary ($commit) { +{ sha => $commit->{sha}, message => $commit->{commit}{message} } }
 

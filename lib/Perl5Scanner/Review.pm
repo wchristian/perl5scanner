@@ -68,7 +68,9 @@ my %answer_schema = (
 =head2 pending_reviews
 
 Returns the queue entries that still need a review, newest pull request first.
-In scalar context, returns how many there are.
+In scalar context, returns how many there are. Only the newest head of each pull
+request counts, and not even that one if its diff is the same as that of a
+reviewed head (C<same_diff_as> in its C<pr.json>).
 
 =cut
 
@@ -77,18 +79,27 @@ sub pending_reviews ($config) {
     my $queue     = $state_dir->child("queue");
     my @pending;
     for my $pr_dir ( grep -d, $queue->exists ? $queue->children : () ) {
-        for my $sha_dir ( $pr_dir->children ) {
-            next if not $sha_dir->child("pr.json")->exists;
-            my $dir  = $state_dir->child( reviews => $pr_dir->basename, $sha_dir->basename );
-            my $meta = read_json( $dir->child("meta.json"), {} );
-            next
-              if $dir->child("review.json")->exists
-              or ( $meta->{attempts} // 0 ) >= $config->{review_attempts};
-            push @pending, { queue_dir => $sha_dir, dir => $dir, number => $pr_dir->basename };
-        }
+        next unless    #
+          my $sha_dir = revision_to_review( grep $_->child("pr.json")->exists, $pr_dir->children );
+        my $dir  = $state_dir->child( reviews => $pr_dir->basename, $sha_dir->basename );
+        my $meta = read_json( $dir->child("meta.json"), {} );
+        next
+          if $dir->child("review.json")->exists
+          or ( $meta->{attempts} // 0 ) >= $config->{review_attempts};
+        push @pending, { queue_dir => $sha_dir, dir => $dir, number => $pr_dir->basename };
     }
     @pending = sort { $b->{number} <=> $a->{number} } @pending;
     return @pending;
+}
+
+# Reads pr.json only for pull requests with several heads, because this runs
+# every few seconds while the pipeline works, and most have only one.
+sub revision_to_review (@sha_dirs) {
+    return $sha_dirs[0] if @sha_dirs < 2;
+    my ($newest) = sort { $b->{fetched_at} cmp $a->{fetched_at} }
+      map +{ dir => $_, read_json( $_->child("pr.json") )->%{qw( fetched_at same_diff_as )} },
+      @sha_dirs;
+    return $newest->{same_diff_as} ? undef : $newest->{dir};
 }
 
 sub reviews_started_today ($config) {

@@ -96,6 +96,31 @@ subtest "pending reviews skip reviewed revisions" => sub {
     is [ map $_->{number}, pending_reviews($config) ], [3];
 };
 
+sub add_head ( $dir, $number, $sha, %fields ) {
+    my $queue = $dir->child( queue => $number );
+    my $pull  = read_json( $queue->child( "head$number", "pr.json" ) );
+    write_json( $queue->child( $sha, "pr.json" ), { $pull->%*, head_sha => $sha, %fields } );
+    return;
+}
+
+subtest "pending reviews take only the newest head of a pull request" => sub {
+    my $dir    = tempdir;
+    my $config = state_with_queue( $dir, 3 );
+    add_head( $dir, 3, "older", fetched_at => "2026-12-01T00:00:00Z" );
+    add_head( $dir, 3, "newer", fetched_at => "2026-12-03T00:00:00Z" );
+    add_head( $dir, 3, "head3", fetched_at => "2026-12-02T00:00:00Z" );
+    is [ map $_->{queue_dir}->basename, pending_reviews($config) ], ["newer"];
+};
+
+subtest "pending reviews skip a newest head with the same diff as a reviewed one" => sub {
+    my $dir    = tempdir;
+    my $config = state_with_queue( $dir, 3 );
+    add_head( $dir, 3, "head3", fetched_at => "2026-12-01T00:00:00Z" );
+    add_head( $dir, 3, "rebased", fetched_at => "2026-12-02T00:00:00Z", same_diff_as => "head3" );
+    $dir->child(qw( reviews 3 head3 review.json ))->touchpath;
+    is [ pending_reviews($config) ], [];
+};
+
 subtest "pending reviews skip revisions out of attempts" => sub {
     my $dir    = tempdir;
     my $config = state_with_queue( $dir, 3 );
