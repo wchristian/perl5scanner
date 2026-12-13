@@ -383,8 +383,11 @@ my $script = <<~'END';
         table.tBodies[0].append(...rows);
         limitRows();
     });
-    const more = document.querySelector("#more"), step = 25;
-    let limit = step;
+    const more = document.querySelector("#more"), allRows = document.querySelector("#all-rows"), step = 25;
+    // Catches errors from localStorage, which throws where the browser blocks storage; the choice then isn't kept.
+    const stored = () => { try { return localStorage.getItem("rows") === "all"; } catch { return false; } };
+    const store = all => { try { all ? localStorage.setItem("rows", "all") : localStorage.removeItem("rows"); } catch {} };
+    let limit = stored() ? Infinity : step;
     function limitRows() {
         if (!more) return;
         const rows = [...table.tBodies[0].rows].filter(row => !row.hidden);
@@ -392,8 +395,17 @@ my $script = <<~'END';
         const left = rows.length - limit;
         more.hidden = left <= 0;
         more.textContent = `show ${Math.min(left, step)} more (${left} not shown)`;
+        allRows.hidden = rows.length <= step;
+        allRows.textContent = limit === Infinity ? `show ${step} at a time` : "show all";
     }
-    if (more) more.addEventListener("click", () => { limit += step; limitRows(); });
+    if (more) {
+        more.addEventListener("click", () => { limit += step; limitRows(); });
+        allRows.addEventListener("click", () => {
+            limit = limit === Infinity ? step : Infinity;
+            store(limit === Infinity);
+            limitRows();
+        });
+    }
     limitRows();
     const pipeline = document.querySelector("#pipeline");
     if (pipeline) {
@@ -730,6 +742,7 @@ sub index_page ( $config, @reports ) {
     $rows</tbody>
     </table>
     <button type="button" class="button more" id="more" hidden>show more</button>
+    <button type="button" class="button more" id="all-rows" hidden>show all</button>
     </div>
     ${\ finding_filters() }
     $cards
