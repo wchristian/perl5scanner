@@ -246,6 +246,31 @@ subtest "findings that the filter dropped are left out everywhere" => sub {
     is [ $page =~ /<\/span>(One|Two)\./g ], ["One"], "and on the page";
 };
 
+subtest "open pull requests with a merge conflict get a show stopper" => sub {
+    my $dir = tempdir;
+    my $out = tempdir;
+    write_json(
+        $dir->child("prs.json"),
+        {
+            4 => { number => 4, state => "open",   mergeable => "CONFLICTING" },
+            5 => { number => 5, state => "merged", mergeable => "CONFLICTING" },
+            6 => { number => 6, state => "open",   mergeable => "MERGEABLE" },
+        }
+    );
+    add_review( $dir, $_, "sha$_", "2026-12-01T00:00:00Z",
+        { summary => "S", verdict => "", findings => [] } )
+      for 4 .. 6;
+    my $config_file = $dir->child("config.json");
+    write_json( $config_file, { state_dir => "$dir", out_dir => "$out", repo_files() } );
+    render_all( load_config($config_file) );
+    my %stoppers = map +( $_->{number} => $_->{show_stoppers} ),
+      read_json( $out->child("index.json") )->@*;
+    is \%stoppers, { 4 => 1, 5 => 0, 6 => 0 }, "only while the pull request is open";
+    like $out->child(qw( pr 4.html ))->slurp_utf8,
+      qr/merge conflict with blead\. This finding comes from GitHub,/,
+      "the finding says where it comes from";
+};
+
 subtest "expiry warnings show on every page and in status.json" => sub {
     my $dir = tempdir;
     my $out = tempdir;

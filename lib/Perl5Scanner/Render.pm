@@ -79,7 +79,9 @@ Returns one hashref per reviewed pull request, newest pull request first: its
 C<prs.json> data, size and author name from its queue entry, and C<revisions>,
 newest first, each with sha, status, timestamps, model, cost, blead commit,
 review and counts, both without the findings that
-L<the filter|Perl5Scanner::Review::Filter> dropped.
+L<the filter|Perl5Scanner::Review::Filter> dropped. The newest revision of an
+open pull request that GitHub reports as conflicting gets a show stopper
+finding that says so.
 
 =cut
 
@@ -106,8 +108,23 @@ sub collect_reports ($config) {
             number    => 0 + $number,
             revisions => \@revisions,
         };
+        add_conflict_finding( $revisions[0] )
+          if $reports[-1]{state} eq "open" and ( $reports[-1]{mergeable} // "" ) eq "CONFLICTING";
     }
     return sort { $b->{number} <=> $a->{number} } @reports;
+}
+
+sub add_conflict_finding ($revision) {
+    unshift $revision->{review}{findings}->@*,
+      {
+        category => "stopper",
+        severity => "high",
+        checked  => 1,
+        text     => "GitHub reports a merge conflict with blead. This finding comes from GitHub,"
+          . " not from the review, and goes away once GitHub no longer reports the conflict.",
+      };
+    $revision->{counts} = count_findings( $revision->{review} );
+    return;
 }
 
 sub revision ($dir) {

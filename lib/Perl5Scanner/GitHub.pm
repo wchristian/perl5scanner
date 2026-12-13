@@ -70,6 +70,54 @@ sub open_pulls ($self) {
     return $self->_all( $pulls->list( params => { state => "open", per_page => 100 } ) );
 }
 
+=head2 mergeable_states
+
+    my %state_of = $github->mergeable_states;
+
+Returns pairs of number and GitHub's C<mergeable> state for every open pull
+request: C<MERGEABLE>, C<CONFLICTING>, or C<UNKNOWN> while GitHub works it out.
+Uses one GraphQL request per 100 pull requests, so it needs a token.
+
+=cut
+
+my $mergeable_query = <<~'END';
+    query ( $owner: String!, $name: String!, $after: String ) {
+      repository( owner: $owner, name: $name ) {
+        pullRequests( states: OPEN, first: 100, after: $after ) {
+          pageInfo { hasNextPage endCursor }
+          nodes { number mergeable }
+        }
+      }
+    }
+    END
+
+sub mergeable_states ($self) {
+    my ( $owner, $name ) = split m{/}, $self->repo, 2;
+    my ( %states, $after );
+    while (1) {
+        my $pulls =
+          $self->_graphql( $mergeable_query, owner => $owner, name => $name, after => $after )
+          ->{repository}{pullRequests};
+        $states{ $_->{number} } = $_->{mergeable} for $pulls->{nodes}->@*;
+        last if not $pulls->{pageInfo}{hasNextPage};
+        $after = $pulls->{pageInfo}{endCursor};
+    }
+    return %states;
+}
+
+# Dies on errors in the answer, because GraphQL reports them with status 200.
+sub _graphql ( $self, $query, %variables ) {
+    my $answer = $self->_one(
+        $self->pithub->request(
+            method => "POST",
+            path   => "/graphql",
+            data   => { query => $query, variables => \%variables },
+        )
+    );
+    die "GitHub GraphQL error: $answer->{errors}[0]{message}\n" if $answer->{errors};
+    return $answer->{data};
+}
+
 =head2 pull
 
     my $pull = $github->pull($number);

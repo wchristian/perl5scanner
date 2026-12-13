@@ -84,6 +84,23 @@ subtest "unchanged heads don't count against the cap" => sub {
     is queued_numbers( fetch_pulls( github => $github, config => $config ) ), [ 5, 4 ];
 };
 
+subtest "records merge conflicts, keeping the last known state while GitHub works it out" => sub {
+    my $dir    = tempdir;
+    my $config = config_in($dir);
+    my $github = FakeGitHub->new(
+        pulls     => [ FakeGitHub::fake_pull( number => 5 ) ],
+        mergeable => { 5 => "CONFLICTING" }
+    );
+    fetch_pulls( github => $github, config => $config );
+    is read_json( $dir->child("prs.json") )->{5}{mergeable}, "CONFLICTING";
+    $github->mergeable->{5} = "UNKNOWN";
+    fetch_pulls( github => $github, config => $config );
+    is read_json( $dir->child("prs.json") )->{5}{mergeable}, "CONFLICTING", "kept while unknown";
+    $github->mergeable->{5} = "MERGEABLE";
+    fetch_pulls( github => $github, config => $config );
+    is read_json( $dir->child("prs.json") )->{5}{mergeable}, "MERGEABLE", "updated once known";
+};
+
 subtest "saves size, author name and the whole discussion, oldest first" => sub {
     my $dir    = tempdir;
     my $github = FakeGitHub->new(

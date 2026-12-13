@@ -14,7 +14,8 @@ FakeGitHub - stands in for Perl5Scanner::GitHub in tests
 
 Keeps pull requests, their discussion and user names in memory and records
 created comments in C<created>. C<comment>, C<review_comment> and C<review>
-map pull request numbers to lists of API-shaped hashrefs.
+map pull request numbers to lists of API-shaped hashrefs, and C<mergeable> maps
+them to GitHub's mergeable state, C<MERGEABLE> where it has none.
 
 =cut
 
@@ -26,8 +27,12 @@ lazy review_comment => sub { {} };
 lazy review         => sub { {} };
 lazy names          => sub { {} };
 lazy created        => sub { [] };
+lazy mergeable      => sub { {} };
 
 sub open_pulls ($self) { grep +( $_->{state} eq "open" ), $self->pulls->@* }
+
+sub mergeable_states ($self)    #
+{ map +( $_->{number} => $self->mergeable->{ $_->{number} } // "MERGEABLE" ), $self->open_pulls }
 
 sub pull ( $self, $number ) {
     my ($open) = grep +( $_->{number} == $number ), $self->pulls->@*;
