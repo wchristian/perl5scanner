@@ -259,6 +259,7 @@ my $style = <<~'END';
     .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 16px; }
     .controls label { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); cursor: pointer; user-select: none; font-size: 13px; }
     .controls input { margin: 0; }
+    #to-bottom { margin-left: auto; }
     .controls button, .controls select { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: inherit; cursor: pointer; }
     .controls button:hover, .controls select:hover { border-color: currentColor; }
     .controls button[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--bg); }
@@ -384,6 +385,7 @@ my $script = <<~'END';
         limitRows();
     });
     const more = document.querySelector("#more"), allRows = document.querySelector("#all-rows"), step = 25;
+    const toBottom = document.querySelector("#to-bottom");
     // Catches errors from localStorage, which throws where the browser blocks storage; the choice then isn't kept.
     const stored = () => { try { return localStorage.getItem("rows") === "all"; } catch { return false; } };
     const store = all => { try { all ? localStorage.setItem("rows", "all") : localStorage.removeItem("rows"); } catch {} };
@@ -395,7 +397,7 @@ my $script = <<~'END';
         const left = rows.length - limit;
         more.hidden = left <= 0;
         more.textContent = `show ${Math.min(left, step)} more (${left} not shown)`;
-        allRows.hidden = rows.length <= step;
+        allRows.hidden = toBottom.hidden = rows.length <= step;
         allRows.textContent = limit === Infinity ? `show ${step} at a time` : "show all";
     }
     if (more) {
@@ -404,7 +406,9 @@ my $script = <<~'END';
             limit = limit === Infinity ? step : Infinity;
             store(limit === Infinity);
             limitRows();
+            if (limit === step) toBottom.parentNode.scrollIntoView();
         });
+        toBottom.addEventListener("click", () => allRows.scrollIntoView({ block: "center" }));
     }
     limitRows();
     const pipeline = document.querySelector("#pipeline");
@@ -624,6 +628,7 @@ sub report_filters (@reports) {
     <div class="controls">
     <strong>Pull requests with:</strong>
     ${\ join "\n", map category_button( hide => $_ ), @category_order }
+    <button type="button" id="to-bottom" hidden>jump to bottom</button>
     </div>
     END
 }

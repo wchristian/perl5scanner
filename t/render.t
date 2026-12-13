@@ -158,9 +158,13 @@ subtest "pages and the index" => sub {
       "the author filter lists each author with name and count";
     like $index_html, qr{\@x, Name 1 \(1\)</option>\n<option value="y">\@y, Name 2 \(1\)</option>},
       "sorted by login";
+    like $index_html, qr{</table>\n<button [^>]*id="more" hidden>show more</button>\n},
+      "a show-more button below the table, which the script shows when rows are cut off";
+    like $index_html, qr{show more</button>\n<button [^>]*id="all-rows" hidden>show all</button>},
+      "and a show-all button next to it";
     like $index_html,
-qr{</table>\n<button [^>]*id="more" hidden>show more</button>\n<button [^>]*id="all-rows" hidden>show all</button>},
-"show-more and show-all buttons below the table, which the script shows when rows are cut off";
+      qr{contributor</button>\n<button type="button" id="to-bottom" hidden>jump to bottom</button>},
+      "and a button that jumps to them, at the end of the filter row above the table";
     like $index_html, qr/<tr data-author="x" data-state="merged" /, "table rows name their author";
     like $index_html, qr/<tr [^>]*data-cats="stopper code contributor">/,
       "and the categories they have findings in";
