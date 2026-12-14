@@ -31,8 +31,9 @@ C<reviews_running> (each with C<kind>, C<review>, C<filter> or C<impact>,
 number, title, C<started_at> and, for reviews, C<eta>), C<waiting> (revisions
 queued but not being reviewed), C<unfiltered> and C<unrated> (reviewed revisions
 whose findings weren't filtered or that have no impact rating, not counting one
-being worked on), C<review_limit> (C<max_reviews_per_day>), C<reviews_left> and
-C<next_review_slot_at> (see L<Perl5Scanner::Review/review_capacity>),
+being worked on), C<review_limit> (C<max_reviews_per_day>, without any boost),
+C<reviews_left> (boost included) and C<next_review_slot_at> (see
+L<Perl5Scanner::Review/review_capacity>),
 C<typical_review_seconds> (the median of the last 30 finished reviews),
 C<last_review> (number and C<reviewed_at> of the newest finished review, or
 undef) and C<schedule_minutes>.
@@ -58,7 +59,7 @@ sub pipeline_status ($config) {
         unfiltered             => pending_filters($config) - $running{filter},
         unrated                => pending_impacts($config) - $running{impact},
         review_limit           => $config->{max_reviews_per_day},
-        reviews_left           => $capacity->{left},
+        reviews_left           => $capacity->{left} + $capacity->{boost_left},
         next_review_slot_at    => $capacity->{next_slot_at},
         typical_review_seconds => $typical,
         last_review            => last_review($state_dir),

@@ -154,7 +154,8 @@ subtest "the review limit counts the starts of the last 24 hours" => sub {
     my $dir    = tempdir;
     my $config = state_with_queue($dir);
     $config->{max_reviews_per_day} = 2;
-    is review_capacity($config), { left => 2, next_slot_at => undef }, "all free without reviews";
+    is review_capacity($config), { left => 2, boost_left => 0, next_slot_at => undef },
+      "all free without reviews";
     my $now     = time;
     my %started = ( old => $now - 25 * 3600, first => $now - 3 * 3600, second => $now - 2 * 3600 );
     write_json(
@@ -162,12 +163,42 @@ subtest "the review limit counts the starts of the last 24 hours" => sub {
         { last_attempt_at => iso_time( $started{$_} ) }
     ) for keys %started;
     is review_capacity($config),
-      { left => 0, next_slot_at => iso_time( $started{first} + 24 * 3600 ) },
+      { left => 0, boost_left => 0, next_slot_at => iso_time( $started{first} + 24 * 3600 ) },
       "the next slot opens when the oldest start in the window leaves it";
     $config->{max_reviews_per_day} = 3;
     is review_capacity($config),
-      { left => 1, next_slot_at => iso_time( $started{first} + 24 * 3600 ) },
+      { left => 1, boost_left => 0, next_slot_at => iso_time( $started{first} + 24 * 3600 ) },
       "the start from 25 hours ago doesn't count";
+};
+
+subtest "a boost allows extra reviews for a while, outside the limit" => sub {
+    my $dir    = tempdir;
+    my $config = state_with_queue($dir);
+    $config->{max_reviews_per_day} = 1;
+    my $now = time;
+    write_json(
+        $dir->child(qw( reviews 1 normal meta.json )),
+        { last_attempt_at => iso_time( $now - 3600 ) }
+    );
+    $config->{review_boost} =
+      { extra => 2, from => iso_time( $now - 7200 ), until => iso_time( $now + 3600 ) };
+    is [ review_capacity($config)->@{qw( left boost_left )} ], [ 0, 2 ];
+    write_json(
+        $dir->child(qw( reviews 1 boosted meta.json )),
+        { last_attempt_at => iso_time( $now - 60 ), boosted => 1 }
+    );
+    is [ review_capacity($config)->@{qw( left boost_left )} ], [ 0, 1 ],
+      "a boosted review uses up the boost, not the limit";
+    $config->{review_boost}{until} = iso_time( $now - 1 );
+    is review_capacity($config)->{boost_left}, 0, "the boost ends";
+    $config->{max_reviews_per_day} = 2;
+    is review_capacity($config)->{left}, 1, "and its reviews don't count against the limit later";
+};
+
+subtest "a boosted review is marked as such" => sub {
+    my $dir    = tempdir;
+    my $config = state_with_queue( $dir, 3 );
+    is review_entry( $config, pending_reviews($config), boosted => 1 )->{boosted}, 1;
 };
 
 subtest "a failed run is recorded and retried later" => sub {

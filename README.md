@@ -32,7 +32,7 @@ The pages go to `/out` in the chroot, a bind mount of the web server's document 
 
 ## Configuration
 
-`/etc/perl5scanner.json` in the chroot; see [deploy/config.example.json](deploy/config.example.json). Keys left out take the defaults in `lib/Perl5Scanner/Files.pm`. Limits: `max_new_per_run` new revisions per fetch, `max_reviews_per_day` reviews started in any 24 hours, `max_diff_bytes` per diff, `review_attempts` per revision. When a diff is larger than `max_diff_bytes`, or too large for GitHub to send, fetch makes it from a git clone instead, without `cpan/` and generated files, and the limit applies to what is left.
+`/etc/perl5scanner.json` in the chroot; see [deploy/config.example.json](deploy/config.example.json). Keys left out take the defaults in `lib/Perl5Scanner/Files.pm`. Limits: `max_new_per_run` new revisions per fetch, `max_reviews_per_day` reviews started in any 24 hours (`review_boost`, with `extra`, `from` and `until`, allows that many more in that period, which don't count against the limit), `max_diff_bytes` per diff, `review_attempts` per revision. When a diff is larger than `max_diff_bytes`, or too large for GitHub to send, fetch makes it from a git clone instead, without `cpan/` and generated files, and the limit applies to what is left.
 
 The review prompt is [prompt.md](prompt.md), the filter prompt [filter-prompt.md](filter-prompt.md), the impact prompt [impact-prompt.md](impact-prompt.md). The Claude Code permissions are in [deploy/claude-settings.json](deploy/claude-settings.json).
 

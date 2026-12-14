@@ -110,7 +110,9 @@ sub revision_to_review (@sha_dirs) {
 Counts the reviews started in the last 24 hours against C<max_reviews_per_day>.
 Returns C<left>, how many more may start now, and C<next_slot_at>, when one
 more than those becomes possible, because a counted start leaves the window;
-undef if there are no counted starts.
+undef if there are no counted starts. Also returns C<boost_left>, how many
+reviews the C<review_boost> of the configuration still allows: C<extra> more
+between C<from> and C<until>, which don't count against the limit.
 
 =cut
 
@@ -118,12 +120,14 @@ my $DAY = 24 * 60 * 60;
 
 sub review_capacity ($config) {
     my $since  = iso_time( time - $DAY );
-    my @starts = sort { $a cmp $b } grep $_ gt $since, map read_json($_)->{last_attempt_at} // "",
-      review_meta_files($config);
+    my @metas  = map read_json($_), review_meta_files($config);
+    my @starts = sort { $a cmp $b } grep $_ gt $since, map $_->{last_attempt_at} // "",
+      grep !$_->{boosted}, @metas;
     my $over = @starts - $config->{max_reviews_per_day};
     my $next = $starts[ max( 0, $over ) ];
     return {
         left         => max( 0, -$over ),
+        boost_left   => boost_left( $config->{review_boost}, @metas ),
         next_slot_at => $next && iso_time( iso_epoch($next) + $DAY )
     };
 }
@@ -135,15 +139,24 @@ sub review_meta_files ($config) {
       $reviews->children;
 }
 
+sub boost_left ( $boost, @metas ) {
+    my $now = now_iso();
+    return 0 if not $boost or $now lt $boost->{from} or $now ge $boost->{until};
+    my $used = grep +( $_->{boosted} and ( $_->{last_attempt_at} // "" ) ge $boost->{from} ),
+      @metas;
+    return max( 0, $boost->{extra} - $used );
+}
+
 =head2 review_entry
 
-    my $meta = review_entry( $config, $pending );
+    my $meta = review_entry( $config, $pending, boosted => 1 );
 
-Reviews one pending pull request and returns its C<meta.json> data.
+Reviews one pending pull request and returns its C<meta.json> data. With
+C<boosted>, the review uses the C<review_boost> (see L</review_capacity>).
 
 =cut
 
-sub review_entry ( $config, $pending ) {
+sub review_entry ( $config, $pending, %options ) {
     my ( $queue_dir, $dir ) = $pending->@{qw( queue_dir dir )};
     my $pull = read_json( $queue_dir->child("pr.json") );
     $dir->mkpath;
@@ -151,6 +164,7 @@ sub review_entry ( $config, $pending ) {
     $meta->{attempts}++;
     $meta->{last_attempt_at} = now_iso();
     $meta->{model}           = $config->{model};
+    $meta->{boosted}         = $options{boosted} ? 1 : 0;
 
     if ( $pull->{too_large} ) {
         write_json( $dir->child("review.json"), too_large_review( $config, $pull ) );
