@@ -458,7 +458,7 @@ my $script = <<~'END';
             else if (check.ok) github.push(item("GitHub", `checked ${ago(check.at)}`, `${check.queued} new`));
             else github.push(item("GitHub", `check failed ${ago(check.at)}`, check.error, true));
             if (run.state === "running") {
-                github.push(item("Next check", "after the current review"));
+                github.push(item("Next check", nextCheckWhileRunning(run.phase)));
                 items.push(item("Run", `${run.phase} step`, `started ${ago(run.run_started_at)}`));
             } else {
                 const next = nextTick(Date.now());
@@ -483,6 +483,13 @@ my $script = <<~'END';
             sync(pipeline.querySelector("ul.github"), github);
             sync(pipeline.querySelector("ul.work"), items);
         };
+        // A run fetches before each review, and after its last review renders,
+        // posts and ends, so in those steps the next check comes at the latest
+        // with the next scheduled run.
+        const nextCheckWhileRunning = phase =>
+            phase === "fetch" ? "now"
+            : phase === "review" ? "after the current step"
+            : `within ${span(nextTick(Date.now()) - Date.now())}`;
         const queueDetail = () => {
             const left = Math.min(status.waiting, status.reviews_left);
             const limit = `limit of ${status.review_limit} reviews in 24 hours`;
