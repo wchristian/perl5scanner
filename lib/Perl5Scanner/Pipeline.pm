@@ -5,8 +5,7 @@ use experimental qw( signatures postderef );
 use Exporter 'import';
 use List::Util 'min';
 use Path::Tiny 'path';
-use Time::Piece;
-use Perl5Scanner::Files qw( read_json write_json now_iso );
+use Perl5Scanner::Files qw( read_json write_json now_iso iso_time iso_epoch );
 use Perl5Scanner::Review qw( pending_reviews reviews_started_today );
 use Perl5Scanner::Review::Filter 'pending_filters';
 use Perl5Scanner::Review::Impact 'pending_impacts';
@@ -90,11 +89,11 @@ sub revision_files ( $state_dir, $name ) {
 
 sub duration ($meta) {
     return if not $meta->{last_attempt_at} or not $meta->{reviewed_at};
-    return [ $meta->{reviewed_at},
-        epoch( $meta->{reviewed_at} ) - epoch( $meta->{last_attempt_at} ) ];
+    return [
+        $meta->{reviewed_at},
+        iso_epoch( $meta->{reviewed_at} ) - iso_epoch( $meta->{last_attempt_at} )
+    ];
 }
-
-sub epoch ($iso) { Time::Piece->strptime( $iso, "%Y-%m-%dT%H:%M:%SZ" )->epoch }
 
 my %kind_of_file =
   ( "meta.json" => "review", "filter.json" => "filter", "impact.json" => "impact" );
@@ -115,14 +114,12 @@ sub running_reviews ( $state_dir, $typical ) {
             title      => $pull->{title},
             started_at => $meta->{last_attempt_at},
             eta        => ( $typical and $kind eq "review" )
-            ? iso( epoch( $meta->{last_attempt_at} ) + $typical )
+            ? iso_time( iso_epoch( $meta->{last_attempt_at} ) + $typical )
             : undef,
           };
     }
     return @running;
 }
-
-sub iso ($epoch) { gmtime($epoch)->strftime("%Y-%m-%dT%H:%M:%SZ") }
 
 =head2 write_pipeline_status
 

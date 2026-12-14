@@ -6,8 +6,9 @@ use Exporter 'import';
 use Cpanel::JSON::XS;
 use Path::Tiny 'path';
 use POSIX 'strftime';
+use Time::Piece ();
 
-our @EXPORT_OK = qw( load_config read_json write_json now_iso today );
+our @EXPORT_OK = qw( load_config read_json write_json now_iso today iso_time iso_epoch );
 
 =head1 NAME
 
@@ -92,7 +93,19 @@ UTC timestamps, C<2026-12-10T18:00:00Z> and C<2026-12-10>.
 
 =cut
 
-sub now_iso { strftime "%Y-%m-%dT%H:%M:%SZ", gmtime }
-sub today   { strftime "%Y-%m-%d",           gmtime }
+sub now_iso { iso_time(time) }
+sub today   { strftime "%Y-%m-%d", gmtime }
+
+=head2 iso_time, iso_epoch
+
+    my $iso   = iso_time($epoch);
+    my $epoch = iso_epoch($iso);
+
+Convert between epoch seconds and UTC timestamps like C<2026-12-10T18:00:00Z>.
+
+=cut
+
+sub iso_time ($epoch) { strftime "%Y-%m-%dT%H:%M:%SZ", gmtime $epoch }
+sub iso_epoch ($iso)  { Time::Piece->strptime( $iso, "%Y-%m-%dT%H:%M:%SZ" )->epoch }
 
 1;
