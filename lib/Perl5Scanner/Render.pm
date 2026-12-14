@@ -469,12 +469,7 @@ my $script = <<~'END';
                     : late ? `${span(Date.now() - new Date(review.started_at))}, usually ${span(typical)}`
                     : `about ${span(eta - Date.now())} left`));
             }
-            const left = Math.min(status.waiting, status.reviews_left_today);
-            if (status.waiting)
-                items.push(item("Queue", `${status.waiting} waiting`,
-                    [left < status.waiting ? `${left} within today's limit` : "",
-                     status.typical_review_seconds && run.state === "running" && left
-                        ? `done around ${clock(new Date(Date.now() + left * typical))}` : ""].filter(Boolean).join(", ")));
+            if (status.waiting) items.push(item("Queue", `${status.waiting} waiting`, queueDetail()));
             if (status.unfiltered)
                 items.push(item("Filter", `${status.unfiltered} to filter`, "after the reviews"));
             if (status.unrated)
@@ -483,6 +478,15 @@ my $script = <<~'END';
                 items.push(item("Last review", `#${status.last_review.number}`, ago(status.last_review.reviewed_at)));
             pipeline.querySelector("ul.github").replaceChildren(...github);
             pipeline.querySelector("ul.work").replaceChildren(...items);
+        };
+        const queueDetail = () => {
+            const left = Math.min(status.waiting, status.reviews_left);
+            const limit = `limit of ${status.review_limit} reviews in 24 hours`;
+            const next = status.next_review_slot_at && clock(new Date(status.next_review_slot_at));
+            if (!left) return `${limit} reached, next one at ${next}`;
+            if (left < status.waiting) return next ? `${left} now, the next at ${next} (${limit})` : `${left} now (${limit})`;
+            return status.typical_review_seconds && status.run.state === "running"
+                ? `done around ${clock(new Date(Date.now() + left * status.typical_review_seconds * 1000))}` : "";
         };
         const load = () => fetch("pipeline.json", { cache: "no-store" })
             .then(response => response.json()).then(data => { status = data; show(); }).catch(() => {});

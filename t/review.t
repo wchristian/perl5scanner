@@ -5,9 +5,9 @@ use experimental qw( signatures postderef );
 use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../lib";
 use Path::Tiny qw( path tempdir );
-use Perl5Scanner::Files qw( load_config read_json write_json );
+use Perl5Scanner::Files qw( load_config read_json write_json iso_time );
 use Perl5Scanner::Review
-  qw( pending_reviews reviews_started_today review_entry pr_markdown parse_review );
+  qw( pending_reviews review_capacity review_entry pr_markdown parse_review );
 
 my $bin = tempdir;
 $bin->child("claude")->spew_raw(<<~'END');
@@ -147,7 +147,27 @@ subtest "a review runs Claude Code in a directory with only the pull request's f
     like $args, qr/^--settings\n\/settings\.json$/m;
     like $args, qr/^--json-schema\n\{.*"findings"/m, "the answer has to fit a schema";
     like $args, qr/^Read \/blead at bleadsha\.$/m,   "the prompt names the blead checkout";
-    is reviews_started_today($config), 1;
+    is review_capacity($config)->{left}, 19, "the review counts against the limit";
+};
+
+subtest "the review limit counts the starts of the last 24 hours" => sub {
+    my $dir    = tempdir;
+    my $config = state_with_queue($dir);
+    $config->{max_reviews_per_day} = 2;
+    is review_capacity($config), { left => 2, next_slot_at => undef }, "all free without reviews";
+    my $now     = time;
+    my %started = ( old => $now - 25 * 3600, first => $now - 3 * 3600, second => $now - 2 * 3600 );
+    write_json(
+        $dir->child( reviews => 1, $_, "meta.json" ),
+        { last_attempt_at => iso_time( $started{$_} ) }
+    ) for keys %started;
+    is review_capacity($config),
+      { left => 0, next_slot_at => iso_time( $started{first} + 24 * 3600 ) },
+      "the next slot opens when the oldest start in the window leaves it";
+    $config->{max_reviews_per_day} = 3;
+    is review_capacity($config),
+      { left => 1, next_slot_at => iso_time( $started{first} + 24 * 3600 ) },
+      "the start from 25 hours ago doesn't count";
 };
 
 subtest "a failed run is recorded and retried later" => sub {

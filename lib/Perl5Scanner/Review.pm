@@ -6,10 +6,11 @@ use Exporter 'import';
 use Feature::Compat::Try;
 use Cpanel::JSON::XS qw( decode_json encode_json );
 use Path::Tiny 'path';
+use List::Util 'max';
 use POSIX ();
-use Perl5Scanner::Files qw( read_json write_json now_iso today );
+use Perl5Scanner::Files qw( read_json write_json now_iso iso_time iso_epoch );
 
-our @EXPORT_OK = qw( pending_reviews reviews_started_today review_entry pr_markdown parse_review
+our @EXPORT_OK = qw( pending_reviews review_capacity review_entry pr_markdown parse_review
   fill_prompt run_in_dir main_model %categories );
 
 =head1 NAME
@@ -102,12 +103,36 @@ sub revision_to_review (@sha_dirs) {
     return $newest->{same_diff_as} ? undef : $newest->{dir};
 }
 
-sub reviews_started_today ($config) {
+=head2 review_capacity
+
+    my $capacity = review_capacity($config);
+
+Counts the reviews started in the last 24 hours against C<max_reviews_per_day>.
+Returns C<left>, how many more may start now, and C<next_slot_at>, when one
+more than those becomes possible, because a counted start leaves the window;
+undef if there are no counted starts.
+
+=cut
+
+my $DAY = 24 * 60 * 60;
+
+sub review_capacity ($config) {
+    my $since  = iso_time( time - $DAY );
+    my @starts = sort { $a cmp $b } grep $_ gt $since, map read_json($_)->{last_attempt_at} // "",
+      review_meta_files($config);
+    my $over = @starts - $config->{max_reviews_per_day};
+    my $next = $starts[ max( 0, $over ) ];
+    return {
+        left         => max( 0, -$over ),
+        next_slot_at => $next && iso_time( iso_epoch($next) + $DAY )
+    };
+}
+
+sub review_meta_files ($config) {
     my $reviews = path( $config->{state_dir} )->child("reviews");
-    return 0 if not $reviews->exists;
-    my $today = today();
-    return scalar grep +( ( read_json($_)->{last_attempt_at} // "" ) =~ /\A\Q$today/ ),
-      grep $_->exists, map $_->child("meta.json"), map $_->children, grep -d, $reviews->children;
+    return if not $reviews->exists;
+    return grep $_->exists, map $_->child("meta.json"), map $_->children, grep -d,
+      $reviews->children;
 }
 
 =head2 review_entry

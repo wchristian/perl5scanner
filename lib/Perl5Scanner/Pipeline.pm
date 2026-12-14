@@ -6,7 +6,7 @@ use Exporter 'import';
 use List::Util 'min';
 use Path::Tiny 'path';
 use Perl5Scanner::Files qw( read_json write_json now_iso iso_time iso_epoch );
-use Perl5Scanner::Review qw( pending_reviews reviews_started_today );
+use Perl5Scanner::Review qw( pending_reviews review_capacity );
 use Perl5Scanner::Review::Filter 'pending_filters';
 use Perl5Scanner::Review::Impact 'pending_impacts';
 
@@ -31,8 +31,9 @@ C<reviews_running> (each with C<kind>, C<review>, C<filter> or C<impact>,
 number, title, C<started_at> and, for reviews, C<eta>), C<waiting> (revisions
 queued but not being reviewed), C<unfiltered> and C<unrated> (reviewed revisions
 whose findings weren't filtered or that have no impact rating, not counting one
-being worked on), C<reviews_left_today>, C<typical_review_seconds> (the median
-of the last 30 finished reviews),
+being worked on), C<review_limit> (C<max_reviews_per_day>), C<reviews_left> and
+C<next_review_slot_at> (see L<Perl5Scanner::Review/review_capacity>),
+C<typical_review_seconds> (the median of the last 30 finished reviews),
 C<last_review> (number and C<reviewed_at> of the newest finished review, or
 undef) and C<schedule_minutes>.
 
@@ -46,7 +47,7 @@ sub pipeline_status ($config) {
       ? running_reviews( $state_dir, $typical ) : ();
     my %running = ( review => 0, filter => 0, impact => 0 );
     $running{ $_->{kind} }++ for @running;
-    my $left_today = $config->{max_reviews_per_day} - reviews_started_today($config);
+    my $capacity = review_capacity($config);
     return {
         generated_at           => now_iso(),
         schedule_minutes       => $config->{schedule_minutes},
@@ -56,7 +57,9 @@ sub pipeline_status ($config) {
         waiting                => pending_reviews($config) - $running{review},
         unfiltered             => pending_filters($config) - $running{filter},
         unrated                => pending_impacts($config) - $running{impact},
-        reviews_left_today     => $left_today < 0 ? 0 : $left_today,
+        review_limit           => $config->{max_reviews_per_day},
+        reviews_left           => $capacity->{left},
+        next_review_slot_at    => $capacity->{next_slot_at},
         typical_review_seconds => $typical,
         last_review            => last_review($state_dir),
     };

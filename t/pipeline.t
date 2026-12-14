@@ -38,6 +38,8 @@ subtest "an idle pipeline with no history" => sub {
     is $status->{typical_review_seconds}, undef;
     is $status->{last_review},            undef;
     is $status->{schedule_minutes},       15;
+    is [ $status->@{qw( review_limit reviews_left next_review_slot_at )} ], [ 3, 3, undef ],
+      "the review limit, all of it free";
 };
 
 queue( 1, "aaa", "Old one" );
