@@ -3,10 +3,8 @@ use strictures 2;
 use experimental qw( signatures postderef );
 
 use Exporter 'import';
-use Path::Tiny 'path';
-use Perl5Scanner::Files 'read_json';
-use Perl5Scanner::Review qw( pr_markdown fill_prompt );
-use Perl5Scanner::Review::FollowUp qw( pending_follow_ups run_follow_up );
+use Perl5Scanner::Review 'fill_prompt';
+use Perl5Scanner::Review::FollowUp qw( pending_follow_ups run_follow_up write_missing_pr_markdown );
 
 our @EXPORT_OK = qw( pending_impacts assess_impact parse_impact );
 
@@ -48,18 +46,15 @@ sub pending_impacts ($config) { pending_follow_ups( $config, "impact", "rated" )
     my $impact = assess_impact( $config, $pending );
 
 Rates one pending revision and returns its C<impact.json> data. For a revision
-whose diff was too large to review, it writes the C<pr.md> that the review
-skipped, so that the rating can go by the description and commits.
+whose diff was too large to review, the rating goes by the description and
+commits (see L<Perl5Scanner::Review::FollowUp/write_missing_pr_markdown>).
 
 =cut
 
 sub assess_impact ( $config, $pending ) {
-    my ( $dir, $number ) = $pending->@{qw( dir number )};
-    $dir->child("pr.md")
-      ->spew_utf8( pr_markdown( read_json( queued_pull( $config, $dir, $number ) ) ) )
-      if not $dir->child("pr.md")->exists;
+    write_missing_pr_markdown( $config, $pending );
     return run_follow_up(
-        $config, $dir,
+        $config, $pending->{dir},
         name        => "impact",
         done_status => "rated",
         prompt => fill_prompt( $config->{impact_prompt}, checkout_dir => $config->{checkout_dir} ),
@@ -67,9 +62,6 @@ sub assess_impact ( $config, $pending ) {
         parse  => \&parse_impact,
     );
 }
-
-sub queued_pull ( $config, $dir, $number )    #
-{ path( $config->{state_dir} )->child( queue => $number, $dir->basename, "pr.json" ) }
 
 =head2 parse_impact
 

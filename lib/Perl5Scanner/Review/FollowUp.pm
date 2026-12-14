@@ -8,9 +8,9 @@ use Cpanel::JSON::XS qw( decode_json encode_json );
 use Encode 'encode_utf8';
 use Path::Tiny 'path';
 use Perl5Scanner::Files qw( read_json write_json now_iso );
-use Perl5Scanner::Review qw( run_in_dir main_model );
+use Perl5Scanner::Review qw( run_in_dir main_model pr_markdown );
 
-our @EXPORT_OK = qw( pending_follow_ups run_follow_up );
+our @EXPORT_OK = qw( pending_follow_ups run_follow_up write_missing_pr_markdown );
 
 =head1 NAME
 
@@ -101,6 +101,23 @@ sub record_answer ( $record, $exit, $output, %run ) {
     $record->%* =
       ( $record->%*, $fields->%*, status => $done_status, "${done_status}_at" => now_iso() );
     delete $record->{error};
+    return;
+}
+
+=head2 write_missing_pr_markdown
+
+    write_missing_pr_markdown( $config, $pending );
+
+For a revision whose diff was too large to review, writes the C<pr.md> that the
+review skipped, so that a follow-up can go by the description and commits.
+
+=cut
+
+sub write_missing_pr_markdown ( $config, $pending ) {
+    my ( $dir, $number ) = $pending->@{qw( dir number )};
+    return if $dir->child("pr.md")->exists;
+    my $pull = path( $config->{state_dir} )->child( queue => $number, $dir->basename, "pr.json" );
+    $dir->child("pr.md")->spew_utf8( pr_markdown( read_json($pull) ) );
     return;
 }
 
