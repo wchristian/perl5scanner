@@ -196,6 +196,11 @@ subtest "pages and the index" => sub {
     like $index_html,
       qr/<strong>Coverage<\/strong> Every open pull request is reviewed, drafts included/,
       "the intro says which pull requests get reviewed";
+    like $index_html,
+qr{<strong>Cost</strong> .*The\s2 runs so far, .* come to about \$1, or\s\$0\.50 per pull request\.</p>}s,
+      "the intro adds up what the runs would cost at API prices";
+    like $out->child(qw( pr 2.html ))->slurp_utf8, qr{about \$1, or},
+      "and so does every report page";
     like $index_html, qr{<noscript><style>\.controls \{ display: none; \}},
       "filters that need a script hide without one";
     like $index_html, qr/<section class="pipeline" id="pipeline">/,
@@ -209,7 +214,8 @@ subtest "pages and the index" => sub {
 qr{data-platforms="[^"]*"><td class="n github"[^>]*><a href="https://u/1">#1&nbsp;&#8599;</a>},
       "the first column links the pull request on GitHub";
     like $index_html, qr/written by Claude Opus 5\.5 from/, "the header names the model";
-    unlike $index_html, qr/UTC<\/time> with|claude-opus-5-5\)|Claude Code 9|\$0\.50/,
+    my ($cards) = $index_html =~ /(<section class="pr".*)/s;
+    unlike $cards, qr/UTC<\/time> with|claude-opus-5-5\)|Claude Code 9|\$0\.50/,
       "cards leave the model, its version and the cost to the header and index.json";
     unlike $index_html, qr/No LLM posts/;
     like $index_html,

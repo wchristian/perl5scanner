@@ -180,15 +180,31 @@ sub revision ($dir) {
 sub render_all ($config) {
     my $out     = path( $config->{out_dir} );
     my @reports = collect_reports($config);
+    my $cost    = api_cost( $config, scalar @reports );
     $out->child("pr")->mkpath;
-    $out->child( pr => "$_->{number}.html" )->spew_utf8( report_page( $config, $_ ) ) for @reports;
-    $out->child("index.html")->spew_utf8( index_page( $config, @reports ) );
+    $out->child( pr => "$_->{number}.html" )->spew_utf8( report_page( $config, $cost, $_ ) )
+      for @reports;
+    $out->child("index.html")->spew_utf8( index_page( $config, $cost, @reports ) );
     $out->child("prompt.html")->spew_utf8( prompt_page($config) );
     write_json( $out->child("index.json"), [ map index_row($_), @reports ] );
     write_json( $out->child("status.json"),
         { updated_at => now_iso(), expiries => [ expiry_items($config) ] } );
     return @reports;
 }
+
+my @run_records = qw( meta.json filter.json impact.json platforms.json );
+
+# Adds up the API-price cost that Claude Code reports for each run. A record
+# keeps only its last attempt's cost, so retried runs count once.
+sub api_cost ( $config, $pull_requests ) {
+    my $reviews = path( $config->{state_dir} )->child("reviews");
+    my @costs   = grep defined, map read_json($_)->{cost_usd}, grep $_->exists,
+      map revision_records($_), grep -d, $reviews->exists ? $reviews->children : ();
+    return { runs => scalar @costs, usd => sum0(@costs), pull_requests => $pull_requests };
+}
+
+sub revision_records ($pr_dir) { map run_records($_), grep -d, $pr_dir->children }
+sub run_records ($sha_dir) { map $sha_dir->child($_), @run_records }
 
 sub model_name ($meta) {
     my $id = $meta->{model_id} // "";
@@ -641,7 +657,7 @@ my $github_mark = <<~'END';
     <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/></svg>
     END
 
-sub intro ( $config, $root, @revisions ) {
+sub intro ( $config, $root, $cost, @revisions ) {
     my %seen;
     my $writers = join " or ", grep !$seen{$_}++, map $_->{model_name}, @revisions;
     my $code    = h( $config->{code_url} );
@@ -659,7 +675,7 @@ sub intro ( $config, $root, @revisions ) {
     and again after each push that changes its diff. At most $config->{max_reviews_per_day} reviews
     start in any 24 hours, so new ones may wait a while. Christian Walde (Mithaldu) pays for them
     through a Claude subscription.</p>
-    <p><strong>Categories</strong> <span class="legend-grid">$legend</span></p>
+    ${\ cost_html($cost) }<p><strong>Categories</strong> <span class="legend-grid">$legend</span></p>
     <p><strong>Severity</strong> <span class="sev high">high</span> <span class="sev med">med</span>
     <span class="sev low">low</span><br>How much the LLM thinks a finding matters.</p>
     <p><strong>Score</strong> The work left before merging, estimated from the findings and the size of
@@ -678,6 +694,17 @@ sub intro ( $config, $root, @revisions ) {
     and requests for help go to its issue tracker.</p>
     <p class="source-links"><a class="button" href="$code">Source on GitHub</a> <a class="button" href="$code/issues">Report a problem or ask</a></p>
     </div>
+    END
+}
+
+sub cost_html ($cost) {
+    return "" if not $cost->{runs} or not $cost->{pull_requests};
+    my $total    = sprintf "%.0f", $cost->{usd};
+    my $per_pull = sprintf "%.2f", $cost->{usd} / $cost->{pull_requests};
+    return <<~"END";
+    <p><strong>Cost</strong> Claude Code reports what each run would cost at API prices. The
+    $cost->{runs} runs so far, reviews and follow-ups together, come to about \$$total, or
+    \$$per_pull per pull request.</p>
     END
 }
 
@@ -872,18 +899,18 @@ sub finding_html ($finding) {
       . "</li>\n";
 }
 
-sub report_page ( $config, $report ) {
+sub report_page ( $config, $cost, $report ) {
     my $title = "#$report->{number}: " . ( $report->{title} // "" );
     return page( "Perl5 PR $title", <<~"END" );
     <p class="sub"><a href="../index.html">&larr; all reports</a></p>
     <h1>LLM Review of Perl5 Pull Request #$report->{number}</h1>
-    ${\ intro( $config, "../", $report->{revisions}[0] ) }
+    ${\ intro( $config, "../", $cost, $report->{revisions}[0] ) }
     ${\ finding_filters() }
     ${\ card( $report, 0 ) }
     END
 }
 
-sub index_page ( $config, @reports ) {
+sub index_page ( $config, $cost, @reports ) {
     my $rows = join "", map table_row($_),
       sort { ( $b->{created_at} // "" ) cmp( $a->{created_at} // "" ) } @reports;
     my $cards = join "", map card( $_, 1 ), @reports;
@@ -905,7 +932,7 @@ sub index_page ( $config, @reports ) {
     <ul class="work"></ul>
     </div>
     </section>
-    ${\ intro( $config, "", map $_->{revisions}[0], @reports ) }
+    ${\ intro( $config, "", $cost, map $_->{revisions}[0], @reports ) }
     ${\ report_filters(@reports) }
     <div class="table-wrap">
     <table class="summary">
