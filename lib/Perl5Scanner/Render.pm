@@ -413,17 +413,17 @@ my $script = <<~'END';
     }
     limitRows();
     const fullTime = date => date.toLocaleString([], { dateStyle: "long", timeStyle: "short", hourCycle: "h23" });
-    const span = ms => {
-        const seconds = Math.max(0, Math.round(ms / 1000));
-        const [unit, part, name] = seconds >= 86400 ? [86400, 3600, "d"] : seconds >= 3600 ? [3600, 60, "h"] : [60, 1, "m"];
-        return `${Math.floor(seconds / unit)}:${String(Math.floor(seconds % unit / part)).padStart(2, "0")} ${name}`;
-    };
-    const ago = iso => `${span(Date.now() - new Date(iso))} ago`;
     const pipeline = document.querySelector("#pipeline");
     if (pipeline) {
         let status;
         const clock = date => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
         const utcClock = date => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" });
+        const span = ms => {
+            const seconds = Math.max(0, Math.round(ms / 1000));
+            const [unit, part, name] = seconds >= 86400 ? [86400, 3600, "d"] : seconds >= 3600 ? [3600, 60, "h"] : [60, 1, "m"];
+            return `${Math.floor(seconds / unit)}:${String(Math.floor(seconds % unit / part)).padStart(2, "0")} ${name}`;
+        };
+        const ago = iso => `${span(Date.now() - new Date(iso))} ago`;
         const nextTick = after => {
             const step = status.schedule_minutes * 60000;
             return new Date(Math.floor(after / step + 1) * step);
@@ -513,16 +513,25 @@ my $script = <<~'END';
         setInterval(load, 20000);
         setInterval(show, 1000);
     }
-    const times = [...document.querySelectorAll("time[datetime]")];
-    for (const time of times) time.title = fullTime(new Date(time.dateTime));
+    const relative = iso => {
+        const minutes = Math.round((Date.now() - new Date(iso)) / 60000), hours = Math.round(minutes / 60);
+        const days = Math.round(hours / 24);
+        if (minutes < 2) return "just now";
+        if (minutes < 60) return `${minutes} min ago`;
+        if (hours < 24) return `${hours} h ago`;
+        if (days < 2) return "yesterday";
+        if (days < 14) return `${days} days ago`;
+        if (days < 60) return `${Math.round(days / 7)} weeks ago`;
+        return `${Math.round(days / 30)} months ago`;
+    };
     const relabel = () => {
-        for (const time of times) {
-            const text = ago(time.dateTime);
-            if (time.textContent !== text) time.textContent = text;
+        for (const time of document.querySelectorAll("time[datetime]")) {
+            time.title = fullTime(new Date(time.dateTime));
+            time.textContent = relative(time.dateTime);
         }
     };
     relabel();
-    setInterval(relabel, 1000);
+    setInterval(relabel, 60000);
     END
 
 sub page ( $title, $body ) {
