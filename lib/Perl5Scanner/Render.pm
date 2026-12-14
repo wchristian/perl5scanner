@@ -419,9 +419,9 @@ my $script = <<~'END';
         const clock = date => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
         const utcClock = date => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" });
         const span = ms => {
-            const seconds = Math.max(0, Math.round(ms / 1000)), minutes = Math.floor(seconds / 60);
-            if (minutes >= 60) return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")} h`;
-            return minutes >= 5 ? `${minutes} min` : `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+            const seconds = Math.max(0, Math.round(ms / 1000));
+            const [unit, part, name] = seconds >= 86400 ? [86400, 3600, "d"] : seconds >= 3600 ? [3600, 60, "h"] : [60, 1, "m"];
+            return `${Math.floor(seconds / unit)}:${String(Math.floor(seconds % unit / part)).padStart(2, "0")} ${name}`;
         };
         const ago = iso => `${span(Date.now() - new Date(iso))} ago`;
         const nextTick = after => {
@@ -492,17 +492,20 @@ my $script = <<~'END';
             return status.typical_review_seconds && status.run.state === "running"
                 ? `done around ${clock(new Date(Date.now() + left * status.typical_review_seconds * 1000))}` : "";
         };
-        // Replaces only the lines and parts of lines that changed, because the
-        // panel is rebuilt every second, and a replaced element closes its tooltip.
+        // Updates the shown lines in place where their shape stays the same,
+        // because the panel is rebuilt every second, and a replaced element
+        // closes its tooltip.
         const sync = (list, items) => {
-            const old = [...list.children];
-            if (old.length !== items.length) return list.replaceChildren(...items);
-            items.forEach((li, i) => {
-                const was = old[i];
-                if (was.isEqualNode(li)) return;
-                if (was.className !== li.className || was.childNodes.length !== li.childNodes.length) return was.replaceWith(li);
-                [...li.childNodes].forEach((node, j) => { if (!node.isEqualNode(was.childNodes[j])) was.childNodes[j].replaceWith(node); });
-            });
+            if (list.children.length !== items.length) return list.replaceChildren(...items);
+            items.forEach((li, i) => patch(list.children[i], li));
+        };
+        const patch = (was, now) => {
+            if (was.isEqualNode(now)) return;
+            if (was.nodeType === Node.TEXT_NODE && now.nodeType === Node.TEXT_NODE) return void (was.data = now.data);
+            if (was.nodeName !== now.nodeName || was.childNodes.length !== now.childNodes.length) return was.replaceWith(now);
+            for (const name of was.getAttributeNames()) if (!now.hasAttribute(name)) was.removeAttribute(name);
+            for (const name of now.getAttributeNames()) was.setAttribute(name, now.getAttribute(name));
+            [...now.childNodes].forEach((node, i) => patch(was.childNodes[i], node));
         };
         const load = () => fetch("pipeline.json", { cache: "no-store" })
             .then(response => response.json()).then(data => { status = data; show(); }).catch(() => {});
