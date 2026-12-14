@@ -191,7 +191,7 @@ subtest "pages and the index" => sub {
     like $index_html, qr{<b>1</b>reviewed, then merged or closed</span></p>},
       "and ending with the reviewed pull requests that are gone";
     like $index_html,
-      qr/<strong>Coverage:<\/strong> every open pull request is reviewed, drafts included/,
+      qr/<strong>Coverage<\/strong> Every open pull request is reviewed, drafts included/,
       "the intro says which pull requests get reviewed";
     like $index_html, qr{<noscript><style>\.controls \{ display: none; \}},
       "filters that need a script hide without one";

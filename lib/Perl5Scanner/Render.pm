@@ -230,8 +230,7 @@ my $style = <<~'END';
     .intro p { margin: 6px 0; }
     main p, .what, .verdict, ul.findings > li, .prompt-text { max-width: 75ch; }
     main p, ul.findings > li, .prompt-text li { text-align: justify; hyphens: auto; }
-    .intro.banner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0 32px; }
-    .legend { columns: 2; column-gap: 32px; }
+    .intro.banner { columns: 3 19em; column-gap: 32px; }
     .banner { background: var(--banner); border-color: var(--banner-line); }
     .source { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--test); border-radius: 10px; padding: 12px 20px; margin-bottom: 20px; }
     .pipeline { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 20px; margin-bottom: 20px; font-size: 14px; }
@@ -315,16 +314,14 @@ my $style = <<~'END';
     .sev { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; margin-right: 6px; }
     .sev.high { color: var(--high); } .sev.med { color: var(--med); } .sev.low { color: var(--low); }
     .intro .sev { margin-right: 0; }
-    main .legend p { margin: 0 0 10px; break-inside: avoid; text-align: left; hyphens: manual; }
-    .legend strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    main .intro.banner p { margin: 0 0 10px; break-inside: avoid; }
+    .intro.banner strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
     .legend-grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; justify-items: start; gap: 4px 8px; }
     .legend-grid .tag { margin: 0; white-space: nowrap; padding: 1px 8px; border-radius: 999px; color: var(--card); background: var(--cat); }
     .clean { color: var(--muted); font-style: italic; margin: 6px 0 0; }
     footer { color: var(--muted); font-size: 13px; margin-top: 32px; }
-    @media (max-width: 1000px) { .intro.banner { grid-template-columns: minmax(0, 1fr); } }
     @media (max-width: 1100px) { .table-wrap { overflow-x: auto; } }
     @media (max-width: 760px) {
-      .legend { columns: 1; }
       main { padding: 20px 12px 60px; }
       h1 { font-size: 22px; }
       table.summary .who, table.summary .opened, table.summary .st { display: none; }
@@ -588,19 +585,16 @@ sub intro ( $config, $root, @revisions ) {
     my $legend  = join " ", map legend_entry($_), @category_order;
     return expiry_html($config) . <<~"END";
     <div class="intro banner">
-    <div class="about">
     <p>These reports are written by ${\ h( $writers || "an LLM" ) } from each pull request's description, commits,
     discussion and diff, with read access to a checkout of blead. They may be wrong, and nothing in them is
     a requirement of the Perl project: use them or ignore them as you see fit.</p>
-    <p><strong>Prompt:</strong> every review is written from the same prompt. A second one leaves out findings
+    <p><strong>Prompt</strong> Every review is written from the same prompt. A second one leaves out findings
     that ask for nothing, and a third one rates the impact. They are shown in full, together with what
     Claude Code is allowed to read, on the <a href="${root}prompt.html">prompt page</a>.</p>
-    <p><strong>Coverage:</strong> every open pull request is reviewed, drafts included, newest first,
+    <p><strong>Coverage</strong> Every open pull request is reviewed, drafts included, newest first,
     and again after each push that changes its diff. At most $config->{max_reviews_per_day} reviews
     start in any 24 hours, so new ones may wait a while. Christian Walde (Mithaldu) pays for them
     through a Claude subscription.</p>
-    </div>
-    <div class="legend">
     <p><strong>Categories</strong> <span class="legend-grid">$legend</span></p>
     <p><strong>Severity</strong> <span class="sev high">high</span> <span class="sev med">med</span>
     <span class="sev low">low</span><br>How much the LLM thinks a finding matters.</p>
@@ -608,7 +602,6 @@ sub intro ( $config, $root, @revisions ) {
     the diff. Lower is closer to mergeable.</p>
     <p><strong>Impact</strong> How much the LLM thinks Perl users would care about the change, from 0
     (nobody would notice) to 10 (almost everyone would).</p>
-    </div>
     </div>
     <div class="source">
     $github_mark
