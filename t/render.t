@@ -121,7 +121,10 @@ subtest "pages and the index" => sub {
     like $prompt_page, qr/<h2>The Impact Rating<\/h2>.*<p>You are rating a pull request/s,
       "and the impact prompt";
     is [ $prompt_page =~ m{<a href="[^"]+/commits/main/([\w-]+\.md)">}g ],
-      [qw( prompt.md filter-prompt.md impact-prompt.md )], "each with a link to its history";
+      [qw( prompt.md filter-prompt.md impact-prompt.md platform-prompt.md )],
+      "each with a link to its history";
+    like $prompt_page, qr/<h2>The Platform Tags<\/h2>.*<p>You are tagging a pull request/s,
+      "the platform prompt comes last";
     like $out->child("index.html")->slurp_utf8, qr{<a href="prompt.html">prompt page</a>},
       "the index links the prompt page";
     like $out->child(qw( pr 2.html ))->slurp_utf8, qr{<a href="\.\./prompt.html">},
@@ -168,7 +171,7 @@ subtest "pages and the index" => sub {
       qr{contributor</button>\n<button type="button" id="to-bottom" hidden>jump to bottom</button>},
       "and a button that jumps to them, at the end of the filter row above the table";
     like $index_html, qr/<tr data-author="x" data-state="merged" /, "table rows name their author";
-    like $index_html, qr/<tr [^>]*data-cats="stopper code contributor">/,
+    like $index_html, qr/<tr [^>]*data-cats="stopper code contributor" /,
       "and the categories they have findings in";
     like $index_html, qr{Pull requests with:</strong>\n<button [^>]*data-hide="stopper"},
       "buttons hide pull requests by category";
@@ -203,7 +206,7 @@ subtest "pages and the index" => sub {
     like $index_html, qr{<div class="source">\s*<svg class="mark".*/perl5scanner/issues">Report}s,
       "the source box has the GitHub mark and links the issue tracker";
     like $index_html,
-      qr{data-cats="[^"]*"><td class="n github"[^>]*><a href="https://u/1">#1&nbsp;&#8599;</a>},
+qr{data-platforms="[^"]*"><td class="n github"[^>]*><a href="https://u/1">#1&nbsp;&#8599;</a>},
       "the first column links the pull request on GitHub";
     like $index_html, qr/written by Claude Opus 5\.5 from/, "the header names the model";
     unlike $index_html, qr/UTC<\/time> with|claude-opus-5-5\)|Claude Code 9|\$0\.50/,
@@ -288,6 +291,63 @@ subtest "open pull requests with a merge conflict get a show stopper" => sub {
       "the finding says where it comes from";
 };
 
+subtest "platform tags" => sub {
+    my $dir = tempdir;
+    my $out = tempdir;
+    write_json( $dir->child("prs.json"),
+        { map +( $_ => { number => $_, title => "T$_", state => "open" } ), 6 .. 9 } );
+    add_review( $dir, $_, "sha$_", "2026-12-01T00:00:00Z",
+        { summary => "S", verdict => "", findings => [] } )
+      for 6 .. 9;
+    add_platforms( $dir, 6, [qw( windows msvc )], [], "Only MSVC builds on Windows." );
+    add_platforms( $dir, 7, ["all"], ["windows"],     "Everywhere. A new test uses `fork`." );
+    add_platforms( $dir, 8, ["vms"], [],              "Only the VMS build." );
+    my $config_file = $dir->child("config.json");
+    write_json( $config_file, { state_dir => "$dir", out_dir => "$out", repo_files() } );
+    render_all( load_config($config_file) );
+    my %rows       = map +( $_->{number} => $_ ), read_json( $out->child("index.json") )->@*;
+    my $index_html = $out->child("index.html")->slurp_utf8;
+
+    is [ $rows{6}->@{qw( platforms at_risk platform_reason )} ],
+      [ [qw( windows msvc )], [], "Only MSVC builds on Windows." ], "index.json has the tags";
+    is $rows{9}{platforms}, undef, "or nothing while there are none";
+    like $index_html,
+qr{<td class="plat-cell" data-sort="Windows MSVC" title="Only MSVC builds on Windows\."><span class="plat">Windows</span> <span class="plat">MSVC</span></td>},
+      "the table shows the tags as chips, with the reason on hover";
+    like $index_html,
+qr{<td class="plat-cell" data-sort="zzz" [^>]*><span class="plat all">all</span> <span class="plat risk">Windows\?</span></td>},
+      "platforms a change might break get a question mark, and changes for all sort last";
+    like $index_html,
+qr{title="Only the VMS build\. perl5&#39;s CI doesn&#39;t build on&#10;VMS\."><span class="plat no-ci">VMS},
+      "platforms without CI get a dashed outline and say so on hover";
+    like $index_html, qr{<td class="plat-cell zero" data-sort="zzzz">&middot;</td>},
+      "untagged pull requests sort below all";
+    like $index_html, qr{<tr [^>]*data-platforms="all windows">},
+      "rows carry their tags, at-risk platforms included";
+    like $index_html, qr{<tr [^>]*data-platforms="">}, "or none";
+    like $index_html, qr{<section class="pr" id="pr7" [^>]*data-platforms="all windows">},
+      "and so do cards";
+    like $index_html,
+qr{<p class="platform-line"><strong>Platforms</strong> <span class="plat all">all</span> <span class="plat risk">Windows\?</span> Everywhere\. A new test uses <code>fork</code>\.</p>},
+      "cards show the tags and the reason";
+    like $index_html,
+qr{Platforms:</strong>\n<button type="button" data-plat-all aria-pressed="true"[^>]*>all tags</button>\n<button type="button" data-plat-group="vms" aria-pressed="true"[^>]*>no CI</button>\n},
+      "the platform filter starts with toggles for all tags and those without CI";
+    like $index_html,
+qr{data-plat="all" aria-pressed="false">cross-platform <span class="n-of">1</span></button>\n<button [^>]*data-plat="windows" aria-pressed="false">Windows <span class="n-of">2</span>},
+      "then a button per tag in use, with how many pull requests have it";
+    like $index_html, qr{<button type="button" class="hide-plat no-ci" data-plat="vms"},
+      "buttons for platforms without CI are marked";
+    like $index_html, qr{<b>2</b>platform-specific</span>},
+      "the key figures count the open pull requests for specific platforms";
+};
+
+sub add_platforms ( $dir, $number, $platforms, $at_risk, $reason ) {
+    write_json( $dir->child( reviews => $number, "sha$number", "platforms.json" ),
+        { status => "tagged", platforms => $platforms, at_risk => $at_risk, reason => $reason } );
+    return;
+}
+
 subtest "expiry warnings show on every page and in status.json" => sub {
     my $dir = tempdir;
     my $out = tempdir;
@@ -333,5 +393,6 @@ sub repo_files () {
         claude_settings => "$FindBin::Bin/../deploy/claude-settings.json",
         filter_prompt   => "$FindBin::Bin/../filter-prompt.md",
         impact_prompt   => "$FindBin::Bin/../impact-prompt.md",
+        platform_prompt => "$FindBin::Bin/../platform-prompt.md",
     );
 }

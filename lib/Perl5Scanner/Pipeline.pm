@@ -9,6 +9,7 @@ use Perl5Scanner::Files qw( read_json write_json now_iso iso_time iso_epoch );
 use Perl5Scanner::Review qw( pending_reviews review_capacity );
 use Perl5Scanner::Review::Filter 'pending_filters';
 use Perl5Scanner::Review::Impact 'pending_impacts';
+use Perl5Scanner::Review::Platforms 'pending_platforms';
 
 our @EXPORT_OK = qw( pipeline_status write_pipeline_status );
 
@@ -27,11 +28,12 @@ Perl5Scanner::Pipeline - what the pipeline is doing, for the status panel on the
 
 Returns a hashref with C<run> (the phase file that C<deploy/run> writes into
 the state directory), C<github_check> (written by C<bin/fetch>),
-C<reviews_running> (each with C<kind>, C<review>, C<filter> or C<impact>,
-number, title, C<started_at> and, for reviews, C<eta>), C<waiting> (revisions
-queued but not being reviewed), C<unfiltered> and C<unrated> (reviewed revisions
-whose findings weren't filtered or that have no impact rating, not counting one
-being worked on), C<review_limit> (C<max_reviews_per_day>, without any boost),
+C<reviews_running> (each with C<kind>, C<review>, C<filter>, C<impact> or
+C<platforms>, number, title, C<started_at> and, for reviews, C<eta>), C<waiting>
+(revisions queued but not being reviewed), C<unfiltered>, C<unrated> and
+C<untagged> (reviewed revisions whose findings weren't filtered, that have no
+impact rating, or no platform tags, not counting one being worked on),
+C<review_limit> (C<max_reviews_per_day>, without any boost),
 C<reviews_left> (boost included) and C<next_review_slot_at> (see
 L<Perl5Scanner::Review/review_capacity>),
 C<typical_review_seconds> (the median of the last 30 finished reviews),
@@ -46,7 +48,7 @@ sub pipeline_status ($config) {
     my $typical   = typical_review_seconds($state_dir);
     my @running   = ( $run->{state} eq "running" and ( $run->{phase} // "" ) eq "review" )         #
       ? running_reviews( $state_dir, $typical ) : ();
-    my %running = ( review => 0, filter => 0, impact => 0 );
+    my %running = ( review => 0, filter => 0, impact => 0, platforms => 0 );
     $running{ $_->{kind} }++ for @running;
     my $capacity = review_capacity($config);
     return {
@@ -58,6 +60,7 @@ sub pipeline_status ($config) {
         waiting                => pending_reviews($config) - $running{review},
         unfiltered             => pending_filters($config) - $running{filter},
         unrated                => pending_impacts($config) - $running{impact},
+        untagged               => pending_platforms($config) - $running{platforms},
         review_limit           => $config->{max_reviews_per_day},
         reviews_left           => $capacity->{left} + $capacity->{boost_left},
         next_review_slot_at    => $capacity->{next_slot_at},
@@ -99,12 +102,18 @@ sub duration ($meta) {
     ];
 }
 
-my %kind_of_file =
-  ( "meta.json" => "review", "filter.json" => "filter", "impact.json" => "impact" );
+my %kind_of_file = (
+    "meta.json"      => "review",
+    "filter.json"    => "filter",
+    "impact.json"    => "impact",
+    "platforms.json" => "platforms",
+);
 
 sub running_reviews ( $state_dir, $typical ) {
     my @running;
-    for my $file ( map revision_files( $state_dir, $_ ), qw( meta.json filter.json impact.json ) ) {
+    for my $file ( map revision_files( $state_dir, $_ ),
+        qw( meta.json filter.json impact.json platforms.json ) )
+    {
         my $meta = read_json($file);
         next if ( $meta->{status} // "" ) ne "running";
         my $kind = $kind_of_file{ $file->basename };

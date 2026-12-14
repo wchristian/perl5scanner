@@ -92,6 +92,7 @@ subtest "a run in its review step" => sub {
       "the newest finished review";
     is $status->{github_check}{queued}, 2;
     is $status->{unrated},              3, "reviewed revisions without an impact rating";
+    is $status->{untagged},             3, "or without platform tags";
     is $status->{unfiltered},           0, "reviews without low findings need no filter";
 };
 
@@ -123,6 +124,15 @@ subtest "a running impact rating" => sub {
     is $status->{waiting}, 2, "doesn't count as a waiting review";
     is $status->{unrated}, 2, "and no longer as one to rate";
     $state->child(qw( reviews 9 zzz impact.json ))->remove;
+};
+
+subtest "a running platform tagging" => sub {
+    write_json( $state->child(qw( reviews 9 zzz platforms.json )),
+        { status => "running", last_attempt_at => "2026-12-10T13:01:00Z", attempts => 1 } );
+    my $status = pipeline_status($config);
+    is [ $status->{reviews_running}[1]->@{qw( kind number eta )} ], [ "platforms", 9, undef ];
+    is $status->{untagged}, 2, "doesn't count as one to tag";
+    $state->child(qw( reviews 9 zzz platforms.json ))->remove;
 };
 
 subtest "a stale running marker outside the review step is not shown" => sub {

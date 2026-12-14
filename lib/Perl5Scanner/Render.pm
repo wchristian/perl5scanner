@@ -13,6 +13,7 @@ use Perl5Scanner::Expiry qw( expiry_items expiry_warnings );
 use Perl5Scanner::Files qw( read_json write_json now_iso );
 use Perl5Scanner::Review '%categories';
 use Perl5Scanner::Review::Filter 'filtered_review';
+use Perl5Scanner::Review::Platforms '@platform_tags';
 
 our @EXPORT_OK = qw( markdown_html count_findings collect_reports render_all );
 
@@ -48,6 +49,33 @@ my @impact_scale = (
     [ "7&ndash;8"  => "a large part of Perl users" ],
     [ "9&ndash;10" => "almost every Perl user" ],
 );
+
+my %platform_labels = (
+    all     => "all",
+    unix    => "Unix-like",
+    linux   => "Linux",
+    macos   => "macOS",
+    bsd     => "BSD",
+    solaris => "Solaris",
+    aix     => "AIX",
+    hpux    => "HP-UX",
+    haiku   => "Haiku",
+    android => "Android",
+    windows => "Windows",
+    cygwin  => "Cygwin",
+    vms     => "VMS",
+    zos     => "z/OS",
+    msvc    => "MSVC",
+    mingw   => "MinGW",
+    gcc     => "gcc",
+    clang   => "clang",
+    other   => "other",
+);
+
+# Marks the platforms that perl5's GitHub CI (.github/workflows/testsuite.yml
+# in perl5) doesn't build on, because changes for them need a tester with such
+# a machine. "other" is left out, because the reason names the platform.
+my %without_ci = map +( $_ => 1 ), qw( bsd solaris aix hpux haiku android vms zos );
 
 sub markdown_html ($markdown) { CommonMark->markdown_to_html($markdown) }
 
@@ -143,7 +171,9 @@ sub revision ($dir) {
         blead_sha   => $meta->{blead_sha},
         review      => $review,
         impact      => { read_json( $dir->child("impact.json"), {} )->%{qw( impact reason )} },
-        counts      => count_findings($review),
+        platforms   =>
+          { read_json( $dir->child("platforms.json"), {} )->%{qw( platforms at_risk reason )} },
+        counts => count_findings($review),
     };
 }
 
@@ -173,20 +203,23 @@ sub index_row ($report) {
         $report->%{
             qw( number title author author_name url state created_at additions deletions changed_files )
         },
-        reviewed_at   => $latest->{reviewed_at},
-        head_sha      => $latest->{sha},
-        blead_sha     => $latest->{blead_sha},
-        model_id      => $latest->{model_id},
-        claude_code   => $latest->{claude_code},
-        status        => $latest->{status},
-        counts        => $latest->{counts},
-        show_stoppers => $latest->{counts}{stopper},
-        merge_score   => merge_score($report),
-        impact        => $latest->{impact}{impact},
-        impact_reason => $latest->{impact}{reason},
-        summary       => $latest->{review}{summary},
-        verdict       => $latest->{review}{verdict},
-        report        => "pr/$report->{number}.html",
+        reviewed_at     => $latest->{reviewed_at},
+        head_sha        => $latest->{sha},
+        blead_sha       => $latest->{blead_sha},
+        model_id        => $latest->{model_id},
+        claude_code     => $latest->{claude_code},
+        status          => $latest->{status},
+        counts          => $latest->{counts},
+        show_stoppers   => $latest->{counts}{stopper},
+        merge_score     => merge_score($report),
+        impact          => $latest->{impact}{impact},
+        impact_reason   => $latest->{impact}{reason},
+        platforms       => $latest->{platforms}{platforms},
+        at_risk         => $latest->{platforms}{at_risk},
+        platform_reason => $latest->{platforms}{reason},
+        summary         => $latest->{review}{summary},
+        verdict         => $latest->{review}{verdict},
+        report          => "pr/$report->{number}.html",
     };
 }
 
@@ -278,7 +311,7 @@ my $style = <<~'END';
     table.summary tbody tr:hover { background: color-mix(in srgb, var(--line) 35%, transparent); }
     table.summary td .state { margin-left: 0; }
     .table-wrap { margin-bottom: 28px; }
-    .stats { display: flex; flex-wrap: wrap; gap: 6px 36px; margin: 6px 0 20px; max-width: none; color: var(--muted); font-size: 14px; }
+    .stats { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 6px 0 20px; max-width: none; color: var(--muted); font-size: 14px; }
     .stats b { display: block; color: var(--fg); font-size: 28px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
     .table-wrap table.summary { margin-bottom: 0; }
     table.summary tr.beyond { display: none; }
@@ -291,7 +324,17 @@ my $style = <<~'END';
     table.summary td.tinted { background: color-mix(in oklab, var(--tint-bad) var(--badness), var(--tint-good)); }
     table.summary td.faded { background: color-mix(in oklab, var(--tint-good) var(--strength), var(--card)); }
     table.summary td .of { color: var(--muted); font-weight: 400; font-size: 11px; }
-    .impact { margin: 0 0 14px; }
+    .impact, .platform-line { margin: 0 0 14px; }
+    .impact + .platform-line { margin-top: -8px; }
+    .plat { font-size: 12px; padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; white-space: nowrap; }
+    .plat.all { border-color: transparent; padding: 0; color: var(--muted); }
+    .plat.no-ci { border: 1px dashed var(--muted); }
+    .plat.risk { color: var(--med); border-color: color-mix(in srgb, var(--med) 45%, transparent); }
+    table.summary td.plat-cell { line-height: 1.9; min-width: 10.5em; }
+    .controls button.hide-plat { background: var(--muted); border-color: var(--muted); color: var(--card); }
+    .controls button.hide-plat.no-ci { border-style: dashed; border-color: var(--fg); }
+    .controls button.hide-plat[aria-pressed="true"] { background: var(--card); color: var(--muted); }
+    .controls .n-of { font-weight: 400; font-size: 11px; opacity: .8; }
     table.summary th.cat, table.summary td.n:not(.github) { width: 3.4em; padding-left: 2px; padding-right: 2px; text-align: center; }
     table.summary th.cat .tag { margin: 0; text-transform: none; letter-spacing: 0; font-size: 13px; }
     table.summary th[aria-sort] { color: var(--fg); }
@@ -324,7 +367,7 @@ my $style = <<~'END';
     @media (max-width: 760px) {
       main { padding: 20px 12px 60px; }
       h1 { font-size: 22px; }
-      table.summary .who, table.summary .opened, table.summary .st { display: none; }
+      table.summary .who, table.summary .opened, table.summary .st, table.summary .plat-cell { display: none; }
       .prompt-layout { grid-template-columns: minmax(0, 1fr); }
       .source .mark { width: 32px; height: 32px; }
     }
@@ -345,22 +388,40 @@ my $script = <<~'END';
         const openOnly = document.querySelector("#open-only")?.checked;
         const author = document.querySelector("#author")?.value;
         const hiddenCats = [...document.querySelectorAll("button[data-hide][aria-pressed=true]")].map(b => b.dataset.hide);
+        const hiddenPlats = new Set(platformButtons().filter(isHidden).map(b => b.dataset.plat));
+        for (const toggle of document.querySelectorAll("button[data-plat-all], button[data-plat-group]")) {
+            const members = platformButtons(toggle.dataset.platGroup), off = members.filter(isHidden).length;
+            toggle.setAttribute("aria-pressed", !off ? "true" : off === members.length ? "false" : "mixed");
+        }
         for (const li of document.querySelectorAll("li[data-cat]"))
             li.hidden = !shown.has(li.dataset.cat);
         for (const el of document.querySelectorAll("[data-state]"))
             el.hidden = (openOnly && el.dataset.state !== "open") || (author && el.dataset.author !== author)
-                || !!el.dataset.cats?.split(" ").some(cat => hiddenCats.includes(cat));
+                || !!el.dataset.cats?.split(" ").some(cat => hiddenCats.includes(cat))
+                || (hiddenPlats.size > 0 && !el.dataset.platforms?.split(" ").some(tag => tag && !hiddenPlats.has(tag)));
         limitRows();
         for (const card of document.querySelectorAll("section.pr")) {
             const note = card.querySelector(".all-hidden");
             if (note) note.hidden = card.querySelectorAll("li[data-cat]:not([hidden])").length > 0;
         }
     }
+    // Platform tag buttons are pressed while their tag is hidden, like the
+    // category buttons; a group button stands for the tags in data-plat-group.
+    const isHidden = button => button.getAttribute("aria-pressed") === "true";
+    const platformButtons = group => [...document.querySelectorAll("button[data-plat]")]
+        .filter(b => !group || group.split(" ").includes(b.dataset.plat));
     document.addEventListener("change", apply);
     document.addEventListener("click", event => {
-        const hide = event.target.closest("button.hide-cat");
+        const hide = event.target.closest("button.hide-cat, button.hide-plat");
         if (hide) {
-            hide.setAttribute("aria-pressed", hide.getAttribute("aria-pressed") === "true" ? "false" : "true");
+            hide.setAttribute("aria-pressed", isHidden(hide) ? "false" : "true");
+            return apply();
+        }
+        const platformToggle = event.target.closest("button[data-plat-all], button[data-plat-group]");
+        if (platformToggle) {
+            const hideAll = platformToggle.getAttribute("aria-pressed") === "true";
+            for (const button of platformButtons(platformToggle.dataset.platGroup))
+                button.setAttribute("aria-pressed", hideAll ? "true" : "false");
             return apply();
         }
         const toggle = event.target.closest("button[data-all]");
@@ -446,7 +507,7 @@ my $script = <<~'END';
             return element;
         };
         const inTime = date => hinted(`in ${span(date - Date.now())}`, fullTime(date));
-        const kinds = { review: "Reviewing", filter: "Filtering", impact: "Rating impact" };
+        const kinds = { review: "Reviewing", filter: "Filtering", impact: "Rating impact", platforms: "Tagging" };
         const show = () => {
             if (!status) return;
             const run = status.run, check = status.github_check, typical = status.typical_review_seconds * 1000;
@@ -475,6 +536,8 @@ my $script = <<~'END';
                 items.push(item("Filter", `${status.unfiltered} to filter`, "after the reviews"));
             if (status.unrated)
                 items.push(item("Impact", `${status.unrated} to rate`, "after the filter"));
+            if (status.untagged)
+                items.push(item("Platforms", `${status.untagged} to tag`, "after the impact"));
             if (status.last_review)
                 items.push(item("Last review", `#${status.last_review.number}`, ago(status.last_review.reviewed_at)));
             sync(pipeline.querySelector("ul.github"), github);
@@ -589,8 +652,9 @@ sub intro ( $config, $root, @revisions ) {
     discussion and diff, with read access to a checkout of blead. They may be wrong, and nothing in them is
     a requirement of the Perl project: use them or ignore them as you see fit.</p>
     <p><strong>Prompt</strong> Every review is written from the same prompt. A second one leaves out findings
-    that ask for nothing, and a third one rates the impact. They are shown in full, together with what
-    Claude Code is allowed to read, on the <a href="${root}prompt.html">prompt page</a>.</p>
+    that ask for nothing, a third one rates the impact, and a fourth one tags the platforms. They are shown
+    in full, together with what Claude Code is allowed to read, on the
+    <a href="${root}prompt.html">prompt page</a>.</p>
     <p><strong>Coverage</strong> Every open pull request is reviewed, drafts included, newest first,
     and again after each push that changes its diff. At most $config->{max_reviews_per_day} reviews
     start in any 24 hours, so new ones may wait a while. Christian Walde (Mithaldu) pays for them
@@ -602,6 +666,10 @@ sub intro ( $config, $root, @revisions ) {
     the diff. Lower is closer to mergeable.</p>
     <p><strong>Impact</strong> How much the LLM thinks Perl users would care about the change, from 0
     (nobody would notice) to 10 (almost everyone would).</p>
+    <p><strong>Platforms</strong> The platforms or compilers that the LLM thinks a change is limited to, or
+    <span class="plat all">all</span>. A question mark, as in <span class="plat risk">Windows?</span>,
+    marks a platform that the change might break, and a dashed outline, as in
+    <span class="plat no-ci">VMS</span>, one that perl5's CI doesn't build on.</p>
     </div>
     <div class="source">
     $github_mark
@@ -652,12 +720,42 @@ sub report_filters (@reports) {
     </select>
     $open_only
     </div>
-    <div class="controls">
+    ${\ platform_filters(@reports) }<div class="controls">
     <strong>Pull requests with:</strong>
     ${\ join "\n", map category_button( hide => $_ ), @category_order }
     <button type="button" id="to-bottom" hidden>jump to bottom</button>
     </div>
     END
+}
+
+sub platform_filters (@reports) {
+    my %count;
+    $count{$_}++ for map platform_tag_list( $_->{revisions}[0]{platforms} ), @reports;
+    return "" if not %count;
+    my @tags    = grep $count{$_}, @platform_tags;
+    my $buttons = join "\n", map platform_button( $_, $count{$_} ), @tags;
+    my $no_ci   = join " ",  grep $without_ci{$_}, @tags;
+    my $group =
+      $no_ci
+      ? qq(<button type="button" data-plat-group="$no_ci" aria-pressed="true")
+      . qq( title="turn the tags of platforms without perl5 CI on or off">no CI</button>\n)
+      : "";
+    return <<~"END";
+    <div class="controls">
+    <strong title="Shows the pull requests with at least one tag that is on. A platform that a change might break counts as one of its tags.">Platforms:</strong>
+    <button type="button" data-plat-all aria-pressed="true" title="turn all platform tags on or off">all tags</button>
+    $group$buttons
+    </div>
+    END
+}
+
+sub platform_tag_list ($tags) { map( ( $tags->{$_} // [] )->@*, qw( platforms at_risk ) ) }
+
+sub platform_button ( $tag, $count ) {
+    my $label = $tag eq "all"     ? "cross-platform"  : $platform_labels{$tag};
+    my $class = $without_ci{$tag} ? "hide-plat no-ci" : "hide-plat";
+    return qq(<button type="button" class="$class" data-plat="$tag" aria-pressed="false">)
+      . qq($label <span class="n-of">$count</span></button>);
 }
 
 sub author_option ( $login, $name, $count ) {
@@ -696,14 +794,14 @@ sub card ( $report, $report_link ) {
     my $report_html =
       $report_link ? qq(<a href="pr/$report->{number}.html">report page</a> &middot; ) : "";
     return <<~"END";
-    <section class="pr" id="pr$report->{number}" data-author="$author" data-state="$state">
+    <section class="pr" id="pr$report->{number}" data-author="$author" data-state="$state" data-platforms="${\ platforms_attribute( $latest->{platforms} ) }">
     <h2>#$report->{number} ${\ h( $report->{title} ) }${\ state_badge($report) }</h2>
     <div class="meta">$meta</div>
     <div class="links">${report_html}<a href="${\ h( $report->{url} ) }">pull request on GitHub &#8599;</a>
     &middot; reviewed ${\ display_time( $latest->{reviewed_at} ) }$blead$without</div>
     <p class="what">${\ inline_html( $review->{summary} ) }</p>
     $verdict
-    ${\ impact_html( $latest->{impact} ) }${\ findings_html( $latest ) }
+    ${\ impact_html( $latest->{impact} ) }${\ platforms_html( $latest->{platforms} ) }${\ findings_html( $latest ) }
     </section>
     END
 }
@@ -723,6 +821,38 @@ qq(<p class="impact"><strong>Impact $impact->{impact}/10, ${\ impact_band( $impa
       . inline_html( $impact->{reason} )
       . "</p>\n";
 }
+
+sub platforms_html ($tags) {
+    return "" if not $tags->{platforms};
+    return
+        qq(<p class="platform-line"><strong>Platforms</strong> ${\ platform_chips($tags) } )
+      . inline_html( $tags->{reason} )
+      . ci_note($tags)
+      . "</p>\n";
+}
+
+sub platform_chips ($tags) {
+    return join " ", map( platform_chip( $_, 0 ), $tags->{platforms}->@* ),
+      map platform_chip( $_, 1 ), ( $tags->{at_risk} // [] )->@*;
+}
+
+sub platform_chip ( $tag, $at_risk ) {
+    my @classes = (
+        "plat",
+        $tag eq "all"     ? "all"   : (),
+        $without_ci{$tag} ? "no-ci" : (),
+        $at_risk          ? "risk"  : ()
+    );
+    return qq(<span class="@classes">$platform_labels{$tag}${\ ( $at_risk ? "?" : "" ) }</span>);
+}
+
+sub ci_note ($tags) {
+    my @untested = map $platform_labels{$_}, grep $without_ci{$_}, platform_tag_list($tags);
+    return "" if not @untested;
+    return " perl5's CI doesn't build on " . join( ", ", @untested ) . ".";
+}
+
+sub platforms_attribute ($tags) { join " ", platform_tag_list($tags) }
 
 sub findings_html ($revision) {
     my @findings = $revision->{review}{findings}->@*;
@@ -762,6 +892,8 @@ sub index_page ( $config, @reports ) {
       "work left before merging, from the findings and the diff size: lower is closer to mergeable";
     my $impact_title = join "&#10;", "how much Perl users would care, from 0 to 10:",
       map "$_->[0]: $_->[1]", @impact_scale;
+    my $platform_title = "the platforms or compilers a change is limited to, or all;&#10;"
+      . "a question mark: it might break there;&#10;a dashed outline: perl5's CI doesn't build there";
     return page( "LLM Reviews of Perl5 Pull Requests", <<~"END" );
     <h1>LLM Reviews of Perl5 Pull Requests</h1>
     <p class="sub">Updated ${\ display_time( now_iso() ) }. Also as <a href="index.json">JSON</a>.</p>
@@ -777,7 +909,7 @@ sub index_page ( $config, @reports ) {
     ${\ report_filters(@reports) }
     <div class="table-wrap">
     <table class="summary">
-    <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th class="who">Author</th><th class="opened" aria-sort="descending">Opened</th><th class="st">State</th><th class="score" data-numeric="1" title="$score_title">Score</th><th class="score" data-numeric="1" title="$impact_title">Impact</th>$heads</tr></thead>
+    <thead><tr><th data-numeric="1">GitHub</th><th>Report</th><th class="who">Author</th><th class="opened" aria-sort="descending">Opened</th><th class="st">State</th><th class="score" data-numeric="1" title="$score_title">Score</th><th class="score" data-numeric="1" title="$impact_title">Impact</th><th class="plat-cell" title="$platform_title">Platforms</th>$heads</tr></thead>
     <tbody>
     $rows</tbody>
     </table>
@@ -800,6 +932,7 @@ sub stats_html ( $config, @reports ) {
         [ $on_github - @open                             => "not reviewed yet" ],
         [ scalar( grep has_stopper($_), @open )          => "with a show stopper" ],
         [ scalar( grep high_impact($_), @open )          => "with impact 5 or more" ],
+        [ scalar( grep platform_specific($_), @open )    => "platform-specific" ],
         [ @scores ? $scores[ $#scores / 2 ] : "&middot;" => "median score" ],
         [ @reports - @open                               => "reviewed, then merged or closed" ],
     );
@@ -815,13 +948,17 @@ sub open_pull_count ($config) {
 sub has_stopper ($report) { $report->{revisions}[0]{counts}{stopper} }
 sub high_impact ($report) { ( $report->{revisions}[0]{impact}{impact} // 0 ) >= 5 }
 
+sub platform_specific ($report)    #
+{ grep $_ ne "all", ( $report->{revisions}[0]{platforms}{platforms} // [] )->@* }
+
 sub prompt_page ($config) {
-    my $prompt   = markdown_html( path( $config->{prompt} )->slurp_utf8 );
-    my $filter   = markdown_html( path( $config->{filter_prompt} )->slurp_utf8 );
-    my $impact   = markdown_html( path( $config->{impact_prompt} )->slurp_utf8 );
-    my $settings = h( path( $config->{claude_settings} )->slurp_utf8 );
-    my $code     = h( $config->{code_url} );
-    my $model    = h( $config->{model} );
+    my $prompt    = markdown_html( path( $config->{prompt} )->slurp_utf8 );
+    my $filter    = markdown_html( path( $config->{filter_prompt} )->slurp_utf8 );
+    my $impact    = markdown_html( path( $config->{impact_prompt} )->slurp_utf8 );
+    my $platforms = markdown_html( path( $config->{platform_prompt} )->slurp_utf8 );
+    my $settings  = h( path( $config->{claude_settings} )->slurp_utf8 );
+    my $code      = h( $config->{code_url} );
+    my $model     = h( $config->{model} );
     return page( "The Prompt Behind the Perl5 PR Reviews", <<~"END" );
     <p class="sub"><a href="index.html">&larr; all reports</a></p>
     <h1>The Prompt Behind the Reviews</h1>
@@ -862,6 +999,15 @@ sub prompt_page ($config) {
     <div class="prompt-text">
     $impact
     </div>
+    <h2>The Platform Tags</h2>
+    <p>Last, Claude Code runs a fourth time in the directory of the review, with the same settings and
+    command but this prompt, and tags the platforms that the change is limited to and those it might
+    break. Which platforms perl5's CI builds on doesn't come from Claude: it is fixed in the code
+    that renders the pages. <a href="$code/commits/main/platform-prompt.md">Its history</a> is on
+    GitHub.</p>
+    <div class="prompt-text">
+    $platforms
+    </div>
     END
 }
 
@@ -887,7 +1033,8 @@ sub table_row ($report) {
     my $found  = join " ", grep $counts->{$_}, @category_order;
     my $number = $report->{number};
     return
-        qq(<tr data-author="$author" data-state="$state" data-cats="$found">)
+        qq(<tr data-author="$author" data-state="$state" data-cats="$found")
+      . qq( data-platforms="${\ platforms_attribute( $report->{revisions}[0]{platforms} ) }">)
       . qq(<td class="n github" data-sort="$number">)
       . qq(<a href="${\ h( $report->{url} ) }">#$number&nbsp;&#8599;</a></td>)
       . qq(<td><a href="pr/$number.html">${\ h( $report->{title} ) }</a></td>)
@@ -896,7 +1043,20 @@ sub table_row ($report) {
       . qq(<td class="st">${\ state_badge($report) }</td>)
       . score_cell( merge_score($report) )
       . impact_cell( $report->{revisions}[0]{impact} )
+      . platform_cell( $report->{revisions}[0]{platforms} )
       . qq($cells</tr>\n);
+}
+
+# Sorts pull requests for all platforms after the specific ones, and untagged
+# ones last.
+sub platform_cell ($tags) {
+    return qq(<td class="plat-cell zero" data-sort="zzzz">&middot;</td>) if not $tags->{platforms};
+    my @specific = grep $_ ne "all", $tags->{platforms}->@*;
+    my $sort     = @specific ? join " ", map $platform_labels{$_}, @specific : "zzz";
+    my $title    = h( tooltip_lines( $tags->{reason} . ci_note($tags) ) ) =~ s/\n/&#10;/gr;
+    return
+      qq(<td class="plat-cell" data-sort="${\ h($sort) }" title="$title">)
+      . platform_chips($tags) . "</td>";
 }
 
 sub score_cell ($score) {

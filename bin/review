@@ -8,6 +8,7 @@ use Perl5Scanner 'config_from_env';
 use Perl5Scanner::Review qw( pending_reviews review_capacity review_entry );
 use Perl5Scanner::Review::Filter qw( pending_filters filter_findings );
 use Perl5Scanner::Review::Impact qw( pending_impacts assess_impact );
+use Perl5Scanner::Review::Platforms qw( pending_platforms tag_platforms );
 
 =head1 NAME
 
@@ -27,7 +28,9 @@ reviews started in the last 24 hours and no C<review_boost> is left, it filters
 the findings of the newest review that wasn't filtered yet instead (see
 L<Perl5Scanner::Review::Filter>), and if there is none, rates the impact of the
 newest reviewed revision that has no rating yet (see
-L<Perl5Scanner::Review::Impact>). Exits with status 2 if there was nothing to do
+L<Perl5Scanner::Review::Impact>), and if there is none, tags the platforms of the
+newest reviewed revision that has no platform tags yet (see
+L<Perl5Scanner::Review::Platforms>). Exits with status 2 if there was nothing to do
 at all, so that C<deploy/run> can fetch again after each run and always pick the
 newest pull request next.
 
@@ -57,11 +60,23 @@ if ($unfiltered) {
       cost( $filter->{cost_usd} );
     exit;
 }
+my ($unrated) = pending_impacts($config);
+if ($unrated) {
+    my $impact = assess_impact( $config, $unrated );
+    printf "rated the impact of #%s %s: %s%s\n", $unrated->{number}, $unrated->{dir}->basename,
+      defined $impact->{impact} ? "$impact->{impact}/10" : $impact->{status},
+      cost( $impact->{cost_usd} );
+    exit;
+}
 exit 2 unless    #
-  my ($unrated) = pending_impacts($config);
-my $impact = assess_impact( $config, $unrated );
-printf "rated the impact of #%s %s: %s%s\n", $unrated->{number}, $unrated->{dir}->basename,
-  defined $impact->{impact} ? "$impact->{impact}/10" : $impact->{status},
-  cost( $impact->{cost_usd} );
+  my ($untagged) = pending_platforms($config);
+my $tags = tag_platforms( $config, $untagged );
+printf "tagged the platforms of #%s %s: %s%s\n", $untagged->{number}, $untagged->{dir}->basename,
+  $tags->{platforms} ? platform_summary($tags) : $tags->{status}, cost( $tags->{cost_usd} );
 
 sub cost ($usd) { defined $usd ? sprintf( ", \$%.2f", $usd ) : "" }
+
+sub platform_summary ($tags) {
+    my $at_risk = $tags->{at_risk}->@* ? ", at risk: " . join " ", $tags->{at_risk}->@* : "";
+    return join( " ", $tags->{platforms}->@* ) . $at_risk;
+}
