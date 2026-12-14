@@ -88,6 +88,7 @@ subtest "pages and the index" => sub {
                 state  => "open",
                 draft  => 1,
             },
+            3 => { number => 3, title => "Not reviewed", state => "open" },
         }
     );
     add_review( $dir, 1, "aaa", "2026-12-01T00:00:00Z", $review );
@@ -183,8 +184,15 @@ subtest "pages and the index" => sub {
     like $index_html, qr{<button type="button" data-all aria-pressed="true"[^>]*>all</button>},
       "one toggle turns all finding filters on or off";
     like $index_html,
-      qr{<b>2</b>pull requests reviewed</span><span><b>1</b>of them still open</span>},
-      "a row of key figures sits under the title";
+      qr{<b>2</b>pull requests open on GitHub</span><span><b>1</b>of them reviewed</span>},
+      "a row of key figures sits under the title, starting from GitHub's count";
+    like $index_html, qr{of them reviewed</span><span><b>1</b>not reviewed yet</span>},
+      "then the open ones without a review";
+    like $index_html, qr{<b>1</b>reviewed, then merged or closed</span></p>},
+      "and ending with the reviewed pull requests that are gone";
+    like $index_html,
+      qr/<strong>Coverage:<\/strong> every open pull request is reviewed, drafts included/,
+      "the intro says which pull requests get reviewed";
     like $index_html, qr{<noscript><style>\.controls \{ display: none; \}},
       "filters that need a script hide without one";
     like $index_html, qr/<section class="pipeline" id="pipeline">/,

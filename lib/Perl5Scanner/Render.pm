@@ -415,6 +415,7 @@ my $script = <<~'END';
     if (pipeline) {
         let status;
         const clock = date => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+        const utcClock = date => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" });
         const span = ms => {
             const seconds = Math.max(0, Math.round(ms / 1000)), minutes = Math.floor(seconds / 60);
             if (minutes >= 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
@@ -449,7 +450,7 @@ my $script = <<~'END';
         const show = () => {
             if (!status) return;
             const run = status.run, check = status.github_check, typical = status.typical_review_seconds * 1000;
-            const github = [], items = [];
+            const github = [item("Time now", clock(new Date()), `${utcClock(new Date())} UTC`)], items = [];
             if (!check) github.push(item("GitHub", "not checked yet"));
             else if (check.ok) github.push(item("GitHub", `checked ${ago(check.at)}`, `${check.queued} new`));
             else github.push(item("GitHub", `check failed ${ago(check.at)}`, check.error, true));
@@ -569,6 +570,10 @@ sub intro ( $config, $root, @revisions ) {
     <p><strong>Prompt:</strong> every review is written from the same prompt. A second one leaves out findings
     that ask for nothing, and a third one rates the impact. They are shown in full, together with what
     Claude Code is allowed to read, on the <a href="${root}prompt.html">prompt page</a>.</p>
+    <p><strong>Coverage:</strong> every open pull request is reviewed, drafts included, newest first,
+    and again after each push that changes its diff. At most $config->{max_reviews_per_day} reviews
+    start in any 24 hours, so new ones may wait a while. Christian Walde (Mithaldu) pays for them
+    through a Claude subscription.</p>
     </div>
     <div class="legend">
     <p><strong>Categories</strong> <span class="legend-grid">$legend</span></p>
@@ -742,7 +747,7 @@ sub index_page ( $config, @reports ) {
     return page( "LLM Reviews of Perl5 Pull Requests", <<~"END" );
     <h1>LLM Reviews of Perl5 Pull Requests</h1>
     <p class="sub">Updated ${\ display_time( now_iso() ) }. Also as <a href="index.json">JSON</a>.</p>
-    ${\ stats_html(@reports) }
+    ${\ stats_html( $config, @reports ) }
     <section class="pipeline" id="pipeline">
     <h2>Pipeline</h2>
     <div class="pipeline-columns">
@@ -767,18 +772,26 @@ sub index_page ( $config, @reports ) {
     END
 }
 
-sub stats_html (@reports) {
-    my @open   = grep $_->{state} eq "open", @reports;
-    my @scores = sort { $a <=> $b } grep defined, map merge_score($_), @reports;
-    my @stats  = (
-        [ scalar @reports                                => "pull requests reviewed" ],
-        [ scalar @open                                   => "of them still open" ],
-        [ scalar( grep has_stopper($_), @open )          => "open ones with a show stopper" ],
-        [ scalar( grep high_impact($_), @open )          => "open ones with impact 5 or more" ],
+sub stats_html ( $config, @reports ) {
+    my $on_github = open_pull_count($config);
+    my @open      = grep $_->{state} eq "open", @reports;
+    my @scores    = sort { $a <=> $b } grep defined, map merge_score($_), @reports;
+    my @stats     = (
+        [ $on_github                                     => "pull requests open on GitHub" ],
+        [ scalar @open                                   => "of them reviewed" ],
+        [ $on_github - @open                             => "not reviewed yet" ],
+        [ scalar( grep has_stopper($_), @open )          => "with a show stopper" ],
+        [ scalar( grep high_impact($_), @open )          => "with impact 5 or more" ],
         [ @scores ? $scores[ $#scores / 2 ] : "&middot;" => "median score" ],
+        [ @reports - @open                               => "reviewed, then merged or closed" ],
     );
     return qq(<p class="stats">)    #
       . join( "", map "<span><b>$_->[0]</b>$_->[1]</span>", @stats ) . "</p>";
+}
+
+sub open_pull_count ($config) {
+    my $prs = read_json( path( $config->{state_dir} )->child("prs.json"), {} );
+    return scalar grep $_->{state} eq "open", values $prs->%*;
 }
 
 sub has_stopper ($report) { $report->{revisions}[0]{counts}{stopper} }
