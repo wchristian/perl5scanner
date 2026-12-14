@@ -279,11 +279,13 @@ sub pr_markdown ($pull) {
     my $discussion = join "", map discussion_entry($_), ( $pull->{discussion} // [] )->@*;
     $discussion ||= "No comments or reviews yet.\n\n";
     my $name = $pull->{author_name} ? " ($pull->{author_name})" : "";
+
+    my $draft = $pull->{draft} ? "- Draft: the author has not marked it as ready for review\n" : "";
     return <<~"END";
     # Pull request #$pull->{number}: $pull->{title}
 
     - Author: $pull->{author}$name (GitHub author association: $pull->{author_association})
-    - URL: $pull->{url}
+    ${draft}- URL: $pull->{url}
     - Base commit: $pull->{base_sha}
     - Head commit: $pull->{head_sha}
     - Size: +${\ ( $pull->{additions} // "?" ) } / -${\ ( $pull->{deletions} // "?" ) }, ${\ ( $pull->{changed_files} // "?" ) } files

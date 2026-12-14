@@ -85,7 +85,8 @@ subtest "pages and the index" => sub {
                 title  => "New one",
                 author => "y",
                 url    => "https://u/2",
-                state  => "open"
+                state  => "open",
+                draft  => 1,
             },
         }
     );
@@ -173,6 +174,9 @@ subtest "pages and the index" => sub {
     like $index_html, qr{data-hide="contributor" aria-pressed="false">.*<table class="summary">}s,
       "they start off and sit above the table";
     like $index_html, qr/<section class="pr" id="pr2" data-author="y"/, "and so do cards";
+    like $index_html,
+      qr{<tr data-author="y" data-state="open".*?<span class="state draft">draft</span>}s,
+      "drafts are labelled as such, and still count as open for the filter";
     like $index_html,
       qr{<button type="button" class="hide-cat test" data-cat="test" aria-pressed="false">},
       "the finding filters are category buttons, like the table's";

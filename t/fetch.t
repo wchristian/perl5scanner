@@ -17,17 +17,19 @@ sub config_in ( $dir, %overrides ) {
 
 sub queued_numbers (@entries) { [ map $_->{number}, @entries ] }
 
-subtest "queues open non-draft pulls, newest first" => sub {
+subtest "queues open pulls, drafts included, newest first" => sub {
     my $dir = tempdir;
     my $github =
       FakeGitHub->new( pulls => [ map FakeGitHub::fake_pull( number => $_ ), 10, 12, 11 ] );
     $github->pulls->[2]{draft} = 1;
     my @queued = fetch_pulls( github => $github, config => config_in($dir) );
-    is queued_numbers(@queued), [ 12, 10 ], "draft #11 is skipped";
+    is queued_numbers(@queued), [ 12, 11, 10 ];
     ok $dir->child(qw( queue 12 head12 pr.diff ))->exists, "diff saved";
     is read_json( $dir->child(qw( queue 12 head12 pr.json )) )->{commits},
       [ { sha => "c12", message => "Fix 12" } ], "commits saved";
-    is read_json( $dir->child("prs.json") )->{11}{state}, "open", "drafts still listed in prs.json";
+    is read_json( $dir->child(qw( queue 11 head11 pr.json )) )->{draft}, 1, "drafts are marked";
+    is [ read_json( $dir->child("prs.json") )->{11}->@{qw( state draft )} ], [ "open", 1 ],
+      "in prs.json too";
 };
 
 subtest "queues a pull request again after a push, but not after comments" => sub {

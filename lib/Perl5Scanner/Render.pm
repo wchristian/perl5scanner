@@ -305,7 +305,7 @@ my $style = <<~'END';
     .meta, .links { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
     .links a, .meta a { color: var(--fg); }
     .state { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 2px; }
-    .state.open { color: var(--comment); } .state.merged { color: var(--doc); } .state.closed { color: var(--muted); }
+    .state.open { color: var(--comment); } .state.merged { color: var(--doc); } .state.closed, .state.draft { color: var(--muted); }
     .what { margin: 6px 0 10px; }
     .verdict { margin: 0 0 6px; font-weight: 600; }
     ul.findings { list-style: none; padding: 0; margin: 8px 0 0; columns: 30em; column-gap: 32px; }
@@ -670,7 +670,7 @@ sub card ( $report, $report_link ) {
       $report_link ? qq(<a href="pr/$report->{number}.html">report page</a> &middot; ) : "";
     return <<~"END";
     <section class="pr" id="pr$report->{number}" data-author="$author" data-state="$state">
-    <h2>#$report->{number} ${\ h( $report->{title} ) }<span class="state $state">$state</span></h2>
+    <h2>#$report->{number} ${\ h( $report->{title} ) }${\ state_badge($report) }</h2>
     <div class="meta">$meta</div>
     <div class="links">${report_html}<a href="${\ h( $report->{url} ) }">pull request on GitHub &#8599;</a>
     &middot; reviewed ${\ display_time( $latest->{reviewed_at} ) }$blead$without</div>
@@ -679,6 +679,14 @@ sub card ( $report, $report_link ) {
     ${\ impact_html( $latest->{impact} ) }${\ findings_html( $latest ) }
     </section>
     END
+}
+
+# Shows open drafts as "draft", while their data-state stays "open", so that the
+# filter for open pull requests keeps them.
+sub state_badge ($report) {
+    my $state =
+      ( $report->{state} eq "open" and $report->{draft} ) ? "draft" : h( $report->{state} );
+    return qq(<span class="state $state">$state</span>);
 }
 
 sub impact_html ($impact) {
@@ -850,7 +858,7 @@ sub table_row ($report) {
       . qq(<td><a href="pr/$number.html">${\ h( $report->{title} ) }</a></td>)
       . qq(<td class="who">${\ author_html($report) }</td>)
       . qq(<td class="opened" data-sort="${\ h( $report->{created_at} // "" ) }">${\ opened($report) }</td>)
-      . qq(<td class="st"><span class="state $state">$state</span></td>)
+      . qq(<td class="st">${\ state_badge($report) }</td>)
       . score_cell( merge_score($report) )
       . impact_cell( $report->{revisions}[0]{impact} )
       . qq($cells</tr>\n);

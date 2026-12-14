@@ -273,6 +273,14 @@ subtest "pr.md says when there is no discussion" => sub {
     like pr_markdown( { %fields, commits => [] } ), qr/No comments or reviews yet\./;
 };
 
+subtest "pr.md says when a pull request is a draft" => sub {
+    my %fields = map +( $_ => "x" ),
+      qw( number title author author_association url base_sha head_sha body );
+    like pr_markdown( { %fields, commits => [], draft => 1 } ),
+      qr/\)\n- Draft: the author has not marked it as ready for review\n- URL: x\n/;
+    like pr_markdown( { %fields, commits => [], draft => 0 } ), qr/\)\n- URL: x\n/, "and only then";
+};
+
 subtest "pr.md lists the files left out of the diff" => sub {
     my %fields = map +( $_ => "x" ),
       qw( number title author author_association url base_sha head_sha body );
