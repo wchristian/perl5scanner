@@ -222,6 +222,7 @@ my $style = <<~'END';
     h1 { font-size: 26px; margin: 0 0 6px; }
     .sub { color: var(--muted); margin: 0 0 20px; }
     a { color: inherit; }
+    [title]:not(button) { text-decoration: underline dashed color-mix(in srgb, currentColor 40%, transparent) 1px; text-underline-offset: 3px; }
     code { font: 13px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; background: color-mix(in srgb, var(--line) 50%, transparent); padding: 1px 4px; border-radius: 4px; }
     pre { background: color-mix(in srgb, var(--line) 50%, transparent); padding: 8px; overflow-x: auto; border-radius: 6px; }
     pre code { background: none; padding: 0; }
@@ -411,6 +412,7 @@ my $script = <<~'END';
         toBottom.addEventListener("click", () => allRows.scrollIntoView({ block: "center" }));
     }
     limitRows();
+    const fullTime = date => date.toLocaleString([], { dateStyle: "long", timeStyle: "short", hourCycle: "h23" });
     const pipeline = document.querySelector("#pipeline");
     if (pipeline) {
         let status;
@@ -418,7 +420,7 @@ my $script = <<~'END';
         const utcClock = date => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" });
         const span = ms => {
             const seconds = Math.max(0, Math.round(ms / 1000)), minutes = Math.floor(seconds / 60);
-            if (minutes >= 60) return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+            if (minutes >= 60) return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")} h`;
             return minutes >= 5 ? `${minutes} min` : `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
         };
         const ago = iso => `${span(Date.now() - new Date(iso))} ago`;
@@ -430,22 +432,23 @@ my $script = <<~'END';
             const li = document.createElement("li"), strong = document.createElement("strong");
             strong.textContent = label;
             li.append(strong, main);
-            if (detail) {
+            if (detail?.length) {
                 const small = document.createElement("span");
                 small.className = "detail";
-                small.textContent = detail;
+                small.append(...[].concat(detail));
                 li.append(small);
             }
             if (warn) li.className = "warn";
             return li;
         };
-        const titled = (text, title) => {
+        const hinted = (text, title, className) => {
             const element = document.createElement("span");
-            element.className = "title";
+            if (className) element.className = className;
             element.textContent = text;
             element.title = title;
             return element;
         };
+        const inTime = date => hinted(`in ${span(date - Date.now())}`, fullTime(date));
         const kinds = { review: "Reviewing", filter: "Filtering", impact: "Rating impact" };
         const show = () => {
             if (!status) return;
@@ -465,7 +468,7 @@ my $script = <<~'END';
             }
             for (const review of status.reviews_running) {
                 const eta = review.eta ? new Date(review.eta) : null, late = eta && eta < Date.now();
-                items.push(item(kinds[review.kind], titled(`#${review.number} ${review.title ?? ""}`, review.title ?? ""),
+                items.push(item(kinds[review.kind], hinted(`#${review.number} ${review.title ?? ""}`, review.title ?? "", "title"),
                     !eta ? `started ${ago(review.started_at)}`
                     : late ? `${span(Date.now() - new Date(review.started_at))}, usually ${span(typical)}`
                     : `about ${span(eta - Date.now())} left`));
@@ -477,17 +480,29 @@ my $script = <<~'END';
                 items.push(item("Impact", `${status.unrated} to rate`, "after the filter"));
             if (status.last_review)
                 items.push(item("Last review", `#${status.last_review.number}`, ago(status.last_review.reviewed_at)));
-            pipeline.querySelector("ul.github").replaceChildren(...github);
-            pipeline.querySelector("ul.work").replaceChildren(...items);
+            sync(pipeline.querySelector("ul.github"), github);
+            sync(pipeline.querySelector("ul.work"), items);
         };
         const queueDetail = () => {
             const left = Math.min(status.waiting, status.reviews_left);
             const limit = `limit of ${status.review_limit} reviews in 24 hours`;
-            const next = status.next_review_slot_at && clock(new Date(status.next_review_slot_at));
-            if (!left) return `${limit} reached, next one at ${next}`;
-            if (left < status.waiting) return next ? `${left} now, the next at ${next} (${limit})` : `${left} now (${limit})`;
+            const next = status.next_review_slot_at && new Date(status.next_review_slot_at);
+            if (!left) return [`${limit} reached, next one `, inTime(next)];
+            if (left < status.waiting) return next ? [`${left} now, the next `, inTime(next), ` (${limit})`] : `${left} now (${limit})`;
             return status.typical_review_seconds && status.run.state === "running"
                 ? `done around ${clock(new Date(Date.now() + left * status.typical_review_seconds * 1000))}` : "";
+        };
+        // Replaces only the lines and parts of lines that changed, because the
+        // panel is rebuilt every second, and a replaced element closes its tooltip.
+        const sync = (list, items) => {
+            const old = [...list.children];
+            if (old.length !== items.length) return list.replaceChildren(...items);
+            items.forEach((li, i) => {
+                const was = old[i];
+                if (was.isEqualNode(li)) return;
+                if (was.className !== li.className || was.childNodes.length !== li.childNodes.length) return was.replaceWith(li);
+                [...li.childNodes].forEach((node, j) => { if (!node.isEqualNode(was.childNodes[j])) was.childNodes[j].replaceWith(node); });
+            });
         };
         const load = () => fetch("pipeline.json", { cache: "no-store" })
             .then(response => response.json()).then(data => { status = data; show(); }).catch(() => {});
@@ -508,7 +523,7 @@ my $script = <<~'END';
     };
     const relabel = () => {
         for (const time of document.querySelectorAll("time[datetime]")) {
-            time.title = new Date(time.dateTime).toLocaleString([], { dateStyle: "long", timeStyle: "short", hourCycle: "h23" });
+            time.title = fullTime(new Date(time.dateTime));
             time.textContent = relative(time.dateTime);
         }
     };
