@@ -321,7 +321,8 @@ my $style = <<~'END';
     table.summary th { font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; }
     table.summary thead th { position: sticky; top: 0; z-index: 1; background: var(--card); box-shadow: 0 1px 0 var(--line); }
     table.summary td.n { text-align: center; font-variant-numeric: tabular-nums; }
-    table.summary td.github, table.summary td.who, table.summary td.opened { white-space: nowrap; }
+    table.summary td.github, table.summary td.opened, .who .user, .who .name { white-space: nowrap; }
+    table.summary td.report { min-width: 15em; } table.summary td.report a { overflow-wrap: anywhere; }
     table.summary td.opened { color: var(--muted); font-size: 13px; }
     table.summary a { text-decoration: none; }
     table.summary a:hover { text-decoration: underline; }
@@ -1088,7 +1089,7 @@ sub table_row ($report) {
       . qq( data-platforms="${\ platforms_attribute( $report->{revisions}[0]{platforms} ) }">)
       . qq(<td class="n github" data-sort="$number">)
       . qq(<a href="${\ h( $report->{url} ) }">#$number&nbsp;&#8599;</a></td>)
-      . qq(<td><a href="pr/$number.html">${\ h( $report->{title} ) }</a></td>)
+      . qq(<td class="report"><a href="pr/$number.html">${\ h( $report->{title} ) }</a></td>)
       . qq(<td class="who">${\ author_html($report) }</td>)
       . qq(<td class="opened" data-sort="${\ h( $report->{created_at} // "" ) }">${\ opened($report) }</td>)
       . qq(<td class="st">${\ state_badge($report) }</td>)
