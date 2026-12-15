@@ -21,7 +21,7 @@ Also check these project conventions, and report what is missing with the catego
 
 - A first-time contributor (author association FIRST_TIME_CONTRIBUTOR or FIRST_TIMER) should add themselves to the AUTHORS file.
 - A bug fix should come with a test, ideally in a separate commit before the fix that adds the test as a TODO test, with the fix commit then removing the TODO, so that reviewers can see that the test fails without the fix.
-- A user-visible change usually needs a perldelta entry.
+- A user-visible change usually needs a perldelta entry. A module's version bump on its own needs none, and neither does its "upgraded from version X to Y" line in perldelta: the release manager adds those lines with `Porting/corelist-perldelta.pl` for each release.
 
 Answer with a single JSON object and nothing else, in this form:
 
