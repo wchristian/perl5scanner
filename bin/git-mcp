@@ -1,0 +1,50 @@
+#!/usr/bin/perl
+use strictures 2;
+use experimental qw( signatures postderef );
+
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use MCP::Server;
+use Perl5Scanner 'config_from_env';
+use Perl5Scanner::Review::GitTool 'run_git';
+
+=head1 NAME
+
+git-mcp - MCP server that lets Claude Code run read-only git commands on the blead checkout
+
+=head1 SYNOPSIS
+
+    claude -p ... --mcp-config deploy/claude-mcp.json --strict-mcp-config
+
+Claude Code starts it as the MCP server C<git>, whose one tool C<git> takes the
+arguments of a git command as a list and runs it in C<checkout_dir>, if
+L<Perl5Scanner::Review::GitTool> allows them. Reads the configuration like the
+other scripts, from C<PERL5SCANNER_CONFIG> or F</etc/perl5scanner.json>.
+
+=cut
+
+my $checkout_dir = config_from_env()->{checkout_dir};
+my $server       = MCP::Server->new( name => "perl5scanner-git" );
+$server->tool(
+    name        => "git",
+    description => "Run a read-only git command in the perl5 blead checkout at $checkout_dir,"
+      . " which has the full history and all release tags. Pass the arguments after `git` as a list,"
+      . ' for example ["log", "--oneline", "-5", "--", "pp.c"] or ["describe", "--contains", "<commit>"].'
+      . " Allowed are log, show, rev-list, blame, describe, tag (listing only), name-rev, merge-base,"
+      . " rev-parse, ls-tree and grep, with their common read-only options; write options with a value"
+      . " as --option=value. The output is cut off after 60,000 bytes and commands stop after 60 seconds.",
+    input_schema => {
+        type       => "object",
+        properties => {
+            args => {
+                type        => "array",
+                items       => { type => "string" },
+                description => "The arguments after `git`, starting with the subcommand.",
+            },
+        },
+        required => ["args"],
+    },
+    code =>
+      sub ( $tool, $input ) { $tool->text_result( run_git( $checkout_dir, $input->{args}->@* ) ) },
+);
+$server->to_stdio;

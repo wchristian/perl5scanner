@@ -3,7 +3,8 @@
     "allow": [
       "Read(./pr.md)",
       "Read(./pr.diff)",
-      "Read(//var/lib/perl5scanner/perl5/**)"
+      "Read(//var/lib/perl5scanner/perl5/**)",
+      "mcp__git__git"
     ],
     "deny": [
       "Bash",

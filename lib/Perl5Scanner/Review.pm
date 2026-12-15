@@ -26,8 +26,10 @@ Each review happens in C<reviews/E<lt>numberE<gt>/E<lt>shaE<gt>/> under the stat
 directory, which holds only C<pr.md> (metadata, commits, description and
 discussion) and C<pr.diff>. Claude Code runs there with the settings file from
 the configuration, which allows nothing but reading files in that directory and
-in the blead checkout. Claude Code makes sure that its answer fits a JSON schema;
-L</parse_review> checks it again, and it becomes C<review.json>. C<meta.json>
+in the blead checkout, and running read-only git commands on the checkout through
+F<bin/git-mcp> (see L<Perl5Scanner::Review::GitTool>). Claude Code makes sure
+that its answer fits a JSON schema; L</parse_review> checks it again, and it
+becomes C<review.json>. C<meta.json>
 records attempts, status, cost, permission denials and the blead commit, and
 C<claude.json> the raw output.
 
@@ -194,7 +196,9 @@ sub review_entry ( $config, $pending, %options ) {
         "--model"         => $config->{model},
         "--output-format" => "json",
         "--settings"      => $config->{claude_settings},
+        "--mcp-config"    => $config->{claude_mcp_config},
         "--json-schema"   => encode_json( \%answer_schema ),
+        "--strict-mcp-config",
     );
     record_result( $dir, $meta, $exit, $output );
     write_json( $dir->child("meta.json"), $meta );

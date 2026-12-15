@@ -47,4 +47,24 @@ subtest "moves to the newest commit and drops local changes" => sub {
     ok !$parent->child(qw( perl5 stray.txt ))->exists;
 };
 
+subtest "keeps the full history and the tags" => sub {
+    git_in( $upstream, "tag", "v5.44.0", $first );
+    commit_file( "a.c", "three\n" );
+    update_checkout($config);
+    my $checkout = $parent->child("perl5");
+    is `git -C $checkout rev-list --count HEAD`,      "3\n";
+    is `git -C $checkout describe --contains $first`, "v5.44.0\n";
+};
+
+subtest "gives a shallow checkout its history" => sub {
+    my $shallow = $parent->child("shallow");
+    git_in(
+        $parent, "clone", "--quiet", "--depth", 1, "--branch", "blead",    #
+        "file://$upstream", "$shallow"
+    );
+    update_checkout( { $config->%*, checkout_dir => "$shallow" } );
+    ok !$shallow->child(qw( .git shallow ))->exists;
+    is `git -C $shallow rev-list --count HEAD`, "3\n";
+};
+
 done_testing;

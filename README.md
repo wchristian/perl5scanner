@@ -5,7 +5,7 @@ LLM review reports for pull requests to [Perl/perl5](https://github.com/Perl/per
 The perl5 AI policy lets only people post on the project, and only text that doesn't read as LLM output. This tool keeps the LLM away from every post button:
 
 1. **fetch** (Perl) saves the first post, commit messages and diff of each new pull request revision.
-2. **review** runs Claude Code on those files. It may read them and nothing else: no shell, no network, no file writes, no GitHub token. Its answer is the report. A second run with the same limits drops `low` findings that ask for nothing, such as a missing test where none is possible, a third one rates from 0 to 10 how much Perl users would care about the pull request, and a fourth one tags the platforms and compilers that the change is limited to, and those it might break.
+2. **review** runs Claude Code on those files. It may read them and a checkout of blead, and run read-only git commands on that checkout through [bin/git-mcp](bin/git-mcp), which allows only listed subcommands and options and runs git without a shell. It gets no shell, no network, no file writes and no GitHub token. Its answer is the report. A second run with the same limits drops `low` findings that ask for nothing, such as a missing test where none is possible, a third one rates from 0 to 10 how much Perl users would care about the pull request, and a fourth one tags the platforms and compilers that the change is limited to, and those it might break.
 3. **render** (Perl) turns the reports into static web pages and an index. LLM text goes through CommonMark's safe mode, which drops raw HTML and unsafe links, and every page has a Content-Security-Policy that allows no script, except the index's own sorting script, allowed by its hash.
 4. **post** (Perl) posts one fixed comment per pull request with the link to its report. It never posts LLM text. It only records dry runs until `post_enabled` is set.
 
@@ -24,6 +24,7 @@ State is kept in `/var/lib/perl5scanner` inside the chroot:
 | --- | --- | --- |
 | `queue/<number>/<sha>/pr.json`, `pr.diff` | p5post | what fetch saved |
 | `prs.json` | p5post | title, author and state of every known pull request |
+| `perl5` | p5post | checkout of blead with full history and tags (about 400 MB), for the reviewer to read |
 | `perl5-prs.git` | p5post | blobless clone of perl5, for diffs too large for GitHub or `max_diff_bytes` |
 | `reviews/<number>/<sha>/` | p5review | `pr.md`, `pr.diff`, `review.json`, `meta.json`, `claude.json`, `filter.json`, `filter-claude.json`, `impact.json`, `impact-claude.json`, `platforms.json`, `platforms-claude.json` |
 | `posted.json` | p5post | what post did per pull request |
@@ -34,13 +35,13 @@ The pages go to `/out` in the chroot, a bind mount of the web server's document 
 
 `/etc/perl5scanner.json` in the chroot; see [deploy/config.example.json](deploy/config.example.json). Keys left out take the defaults in `lib/Perl5Scanner/Files.pm`. Limits: `max_new_per_run` new revisions per fetch, `max_reviews_per_day` reviews started in any 24 hours (`review_boost`, with `extra`, `from` and `until`, allows that many more in that period, which don't count against the limit), `max_diff_bytes` per diff, `review_attempts` per revision. When a diff is larger than `max_diff_bytes`, or too large for GitHub to send, fetch makes it from a git clone instead, without `cpan/` and generated files, and the limit applies to what is left.
 
-The review prompt is [prompt.md](prompt.md), the filter prompt [filter-prompt.md](filter-prompt.md), the impact prompt [impact-prompt.md](impact-prompt.md), the platform prompt [platform-prompt.md](platform-prompt.md). The Claude Code permissions are in [deploy/claude-settings.json](deploy/claude-settings.json).
+The review prompt is [prompt.md](prompt.md), the filter prompt [filter-prompt.md](filter-prompt.md), the impact prompt [impact-prompt.md](impact-prompt.md), the platform prompt [platform-prompt.md](platform-prompt.md). The Claude Code permissions are in [deploy/claude-settings.json](deploy/claude-settings.json), and the git tool's MCP server is configured in [deploy/claude-mcp.json](deploy/claude-mcp.json).
 
 ## Setup
 
 On a Debian host with a 64-bit kernel, as root:
 
-1. Create the chroot with debootstrap (`--variant=minbase`) and install `ca-certificates curl git libcommonmark-perl libpithub-perl libcpanel-json-xs-perl libpath-tiny-perl libfeature-compat-try-perl libstrictures-perl libmu-perl perl-openssl-defaults`.
+1. Create the chroot with debootstrap (`--variant=minbase`) and install `ca-certificates curl git libcommonmark-perl libpithub-perl libcpanel-json-xs-perl libpath-tiny-perl libfeature-compat-try-perl libstrictures-perl libmu-perl perl-openssl-defaults libmojolicious-perl libcryptx-perl libipc-run-perl cpanminus make`. Then install [MCP](https://metacpan.org/dist/MCP) from CPAN: `cpanm --notest MCP` installs its pure-Perl dependencies and then stops, because MCP asks for CryptX 0.087 and Debian trixie has 0.085, which works for the stdio server. So install MCP itself from the unpacked tarball that cpanm left in `~/.cpanm/latest-build` with `perl Makefile.PL && make install`.
 2. In the chroot, create the users `p5review` (2101) and `p5post` (2102), and install Claude Code as `p5review` with Anthropic's installer.
 3. Clone this repository to `/opt/perl5scanner` in the chroot as root, so that nobody else can write to it, because root on the host runs `deploy/run` from there. To update, run `git -C /opt/perl5scanner pull` in the chroot while holding `/run/lock/p5review.lock`, so that no pipeline run starts halfway through.
 4. Write `/etc/perl5scanner.json` in the chroot.

@@ -145,6 +145,9 @@ subtest "a review runs Claude Code in a directory with only the pull request's f
       };
     my $args = $review_dir->child("args.txt")->slurp_utf8;
     like $args, qr/^--settings\n\/settings\.json$/m;
+    like $args, qr/^--mcp-config\n\/opt\/perl5scanner\/deploy\/claude-mcp\.json$/m,
+      "the git tool is configured";
+    like $args, qr/^--strict-mcp-config$/m,          "and no other MCP server";
     like $args, qr/^--json-schema\n\{.*"findings"/m, "the answer has to fit a schema";
     like $args, qr/^Read \/blead at bleadsha\.$/m,   "the prompt names the blead checkout";
     is review_capacity($config)->{left}, 19, "the review counts against the limit";

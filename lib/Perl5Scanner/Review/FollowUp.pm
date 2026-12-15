@@ -79,7 +79,9 @@ sub run_follow_up ( $config, $dir, %run ) {
         "--model"         => $config->{model},
         "--output-format" => "json",
         "--settings"      => $config->{claude_settings},
+        "--mcp-config"    => $config->{claude_mcp_config},
         "--json-schema"   => encode_json( $run{schema} ),
+        "--strict-mcp-config",
     );
     record_answer( $record, $exit, $output, %run );
     write_json( $file, $record );

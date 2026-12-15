@@ -91,6 +91,7 @@ subtest "a rating runs Claude Code in the review's directory" => sub {
     my $args = $dir->child(qw( reviews 3 head3 args.txt ))->slurp_utf8;
     like $args, qr/^Rate it, see \/blead\.$/m,       "with the impact prompt";
     like $args, qr/^--settings\n\/settings\.json$/m, "and the review's settings";
+    like $args, qr/^--strict-mcp-config$/m,          "and the review's git tool";
     like $args, qr/^--json-schema\n\{.*"impact"/m,   "and a schema for the answer";
     is [ pending_impacts($config) ], [], "and isn't rated again";
 };

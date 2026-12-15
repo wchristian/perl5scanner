@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "git": {
+      "type": "stdio",
+      "command": "/opt/perl5scanner/bin/git-mcp",
+      "args": []
+    }
+  }
+}

@@ -8,6 +8,8 @@ requires 'Path::Tiny';
 requires 'Feature::Compat::Try';
 requires 'HTML::Entities';
 requires 'Digest::SHA';
+requires 'IPC::Run';
+requires 'MCP';
 
 on test => sub {
     requires 'Test2::V0';
