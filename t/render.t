@@ -297,6 +297,49 @@ subtest "open pull requests with a merge conflict get a show stopper" => sub {
       "the finding says where it comes from";
 };
 
+subtest "the state badge shows GitHub's review decision for open pull requests" => sub {
+    my $dir      = tempdir;
+    my $out      = tempdir;
+    my %approval = ( review_decision => "APPROVED", approved_by => [qw( tonycoz Leont )] );
+    write_json(
+        $dir->child("prs.json"),
+        {
+            4 => { number => 4, state => "open", %approval },
+            5 => {
+                number               => 5,
+                state                => "open",
+                review_decision      => "CHANGES_REQUESTED",
+                approved_by          => ["tonycoz"],
+                changes_requested_by => ["khwilliamson"],
+            },
+            6 => { number => 6, state => "open",   review_decision => "REVIEW_REQUIRED" },
+            7 => { number => 7, state => "open",   draft => 1, %approval },
+            8 => { number => 8, state => "merged", %approval },
+        }
+    );
+    add_review( $dir, $_, "sha$_", "2026-12-01T00:00:00Z",
+        { summary => "S", verdict => "", findings => [] } )
+      for 4 .. 8;
+    my $config_file = $dir->child("config.json");
+    write_json( $config_file, { state_dir => "$dir", out_dir => "$out", repo_files() } );
+    render_all( load_config($config_file) );
+    my %badges = $out->child("index.html")->slurp_utf8 =~
+      m{<tr [^>]*data-state="open".*?#(\d)&nbsp;.*?(<span class="state .*?</span>)}g;
+    is $badges{4},
+      q(<span class="state approved" title="approved by @tonycoz, @Leont">approved</span>),
+      "approved, with the approvers on hover";
+    is $badges{5},
+        q(<span class="state changes")
+      . q( title="changes requested by @khwilliamson; approved by @tonycoz">)
+      . q(changes requested</span>), "changes requested, with every reviewer's latest opinion";
+    is $badges{6}, q(<span class="state open">open</span>),   "open while there is no decision";
+    is $badges{7}, q(<span class="state draft">draft</span>), "drafts stay drafts";
+    like $out->child(qw( pr 8.html ))->slurp_utf8, qr{<span class="state merged">merged</span>},
+      "and closed or merged ones show only that";
+    is read_json( $out->child("index.json") )->[-1]{review_decision}, "APPROVED",
+      "index.json has the decision";
+};
+
 subtest "platform tags" => sub {
     my $dir = tempdir;
     my $out = tempdir;

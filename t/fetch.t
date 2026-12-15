@@ -103,6 +103,27 @@ subtest "records merge conflicts, keeping the last known state while GitHub work
     is read_json( $dir->child("prs.json") )->{5}{mergeable}, "MERGEABLE", "updated once known";
 };
 
+subtest "records GitHub's review decision and who approved or requested changes" => sub {
+    my $dir    = tempdir;
+    my $github = FakeGitHub->new(
+        pulls         => [ FakeGitHub::fake_pull( number => 5 ) ],
+        review_states => {
+            5 => {
+                review_decision      => "CHANGES_REQUESTED",
+                approved_by          => ["tonycoz"],
+                changes_requested_by => ["khwilliamson"],
+            },
+        },
+    );
+    fetch_pulls( github => $github, config => config_in($dir) );
+    is read_json( $dir->child("prs.json") )->{5}, hash {
+        field review_decision      => "CHANGES_REQUESTED";
+        field approved_by          => ["tonycoz"];
+        field changes_requested_by => ["khwilliamson"];
+        etc;
+    };
+};
+
 subtest "saves size, author name and the whole discussion, oldest first" => sub {
     my $dir    = tempdir;
     my $github = FakeGitHub->new(

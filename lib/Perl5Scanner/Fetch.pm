@@ -36,8 +36,9 @@ too large, or git fails, no diff is saved, and C<pr.json> marks it as too large.
 
 Also keeps C<prs.json> up to date: title, author and state of every pull request
 that is open or has been queued, so that the index can show which ones were
-merged or closed since, and for open ones GitHub's C<mergeable> state, so that it
-can mark merge conflicts. Caches authors' display names in C<users.json>.
+merged or closed since, and for open ones GitHub's C<mergeable> state and review
+decision, so that it can mark merge conflicts and approvals. Caches authors'
+display names in C<users.json>.
 
 Returns the queued entries' C<pr.json> data.
 
@@ -50,9 +51,10 @@ sub fetch_pulls (%args) {
     my $prs       = read_json( $prs_file,                       {} );
     my $users     = read_json( $state_dir->child("users.json"), {} );
 
-    my @open      = sort { $b->{number} <=> $a->{number} } $github->open_pulls;
-    my %mergeable = $github->mergeable_states;
-    $prs->{ $_->{number} } = open_pull_summary( $_, $users, $prs, \%mergeable ) for @open;
+    my @open   = sort { $b->{number} <=> $a->{number} } $github->open_pulls;
+    my %states = $github->open_pull_states;
+    $prs->{ $_->{number} } = open_pull_summary( $_, $users, $prs, $states{ $_->{number} } )
+      for @open;
     refresh_closed( $github, $prs, $users, { map +( $_->{number} => 1 ), @open } );
 
     my $room = $config->{max_new_per_run} - pending_reviews($config);
@@ -73,11 +75,15 @@ sub fetch_pulls (%args) {
 
 # Keeps the last known mergeable state while GitHub answers UNKNOWN, which means
 # that it is still working the state out.
-sub open_pull_summary ( $pull, $users, $prs, $mergeable ) {
-    my $number = $pull->{number};
-    my $state  = $mergeable->{$number} // "UNKNOWN";
-    $state = $prs->{$number}{mergeable} // $state if $state eq "UNKNOWN";
-    return { pull_summary( $pull, $users )->%*, mergeable => $state };
+sub open_pull_summary ( $pull, $users, $prs, $github_state ) {
+    $github_state //= {};
+    my $mergeable = $github_state->{mergeable} // "UNKNOWN";
+    $mergeable = $prs->{ $pull->{number} }{mergeable} // $mergeable if $mergeable eq "UNKNOWN";
+    return {
+        pull_summary( $pull, $users )->%*,
+        $github_state->%{qw( review_decision approved_by changes_requested_by )},
+        mergeable => $mergeable,
+    };
 }
 
 sub pull_summary ( $pull, $users ) {

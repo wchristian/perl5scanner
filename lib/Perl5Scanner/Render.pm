@@ -217,7 +217,8 @@ sub index_row ($report) {
     my $latest = $report->{revisions}[0];
     return {
         $report->%{
-            qw( number title author author_name url state created_at additions deletions changed_files )
+            qw( number title author author_name url state created_at additions deletions changed_files
+              review_decision )
         },
         reviewed_at     => $latest->{reviewed_at},
         head_sha        => $latest->{sha},
@@ -365,6 +366,7 @@ my $style = <<~'END';
     .links a, .meta a { color: var(--fg); }
     .state { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 2px; }
     .state.open { color: var(--comment); } .state.merged { color: var(--doc); } .state.closed, .state.draft { color: var(--muted); }
+    .state.approved { color: var(--card); background: var(--comment); border-color: var(--comment); } .state.changes { color: var(--med); }
     .what { margin: 6px 0 10px; }
     .verdict { margin: 0 0 6px; font-weight: 600; }
     ul.findings { list-style: none; padding: 0; margin: 8px 0 0; columns: 30em; column-gap: 32px; }
@@ -833,12 +835,34 @@ sub card ( $report, $report_link ) {
     END
 }
 
-# Shows open drafts as "draft", while their data-state stays "open", so that the
+my %decision_labels = ( APPROVED => "approved", CHANGES_REQUESTED => "changes requested" );
+my %decision_class  = ( APPROVED => "approved", CHANGES_REQUESTED => "changes" );
+
+# Shows open drafts as "draft", and other open pull requests with GitHub's review
+# decision where there is one, while their data-state stays "open", so that the
 # filter for open pull requests keeps them.
 sub state_badge ($report) {
-    my $state =
-      ( $report->{state} eq "open" and $report->{draft} ) ? "draft" : h( $report->{state} );
-    return qq(<span class="state $state">$state</span>);
+    my $state = h( $report->{state} );
+    return qq(<span class="state $state">$state</span>) if $state ne "open";
+    return qq(<span class="state draft">draft</span>)   if $report->{draft};
+    my $decision = $report->{review_decision} // "";
+    return qq(<span class="state open">open</span>) if not $decision_labels{$decision};
+    return
+        qq(<span class="state $decision_class{$decision}" title="${\ reviewers_title($report) }">)
+      . qq($decision_labels{$decision}</span>);
+}
+
+sub reviewers_title ($report) {
+    return h(
+        join "; ",
+        reviewers_by( "changes requested", $report->{changes_requested_by} ),
+        reviewers_by( approved => $report->{approved_by} )
+    );
+}
+
+sub reviewers_by ( $what, $logins ) {
+    return if not $logins or not $logins->@*;
+    return "$what by " . join ", ", map "\@$_", $logins->@*;
 }
 
 sub impact_html ($impact) {

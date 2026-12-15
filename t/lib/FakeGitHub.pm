@@ -14,8 +14,9 @@ FakeGitHub - stands in for Perl5Scanner::GitHub in tests
 
 Keeps pull requests, their discussion and user names in memory and records
 created comments in C<created>. C<comment>, C<review_comment> and C<review>
-map pull request numbers to lists of API-shaped hashrefs, and C<mergeable> maps
-them to GitHub's mergeable state, C<MERGEABLE> where it has none.
+map pull request numbers to lists of API-shaped hashrefs, C<mergeable> maps
+them to GitHub's mergeable state, C<MERGEABLE> where it has none, and
+C<review_states> to the review fields of C<open_pull_states>.
 
 =cut
 
@@ -28,11 +29,22 @@ lazy review         => sub { {} };
 lazy names          => sub { {} };
 lazy created        => sub { [] };
 lazy mergeable      => sub { {} };
+lazy review_states  => sub { {} };
 
 sub open_pulls ($self) { grep +( $_->{state} eq "open" ), $self->pulls->@* }
 
-sub mergeable_states ($self)    #
-{ map +( $_->{number} => $self->mergeable->{ $_->{number} } // "MERGEABLE" ), $self->open_pulls }
+sub open_pull_states ($self)    #
+{ map +( $_->{number} => $self->pull_state( $_->{number} ) ), $self->open_pulls }
+
+sub pull_state ( $self, $number ) {
+    return {
+        mergeable            => $self->mergeable->{$number} // "MERGEABLE",
+        review_decision      => undef,
+        approved_by          => [],
+        changes_requested_by => [],
+        ( $self->review_states->{$number} // {} )->%*,
+    };
+}
 
 sub pull ( $self, $number ) {
     my ($open) = grep +( $_->{number} == $number ), $self->pulls->@*;

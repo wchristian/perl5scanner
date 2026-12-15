@@ -70,39 +70,73 @@ sub open_pulls ($self) {
     return $self->_all( $pulls->list( params => { state => "open", per_page => 100 } ) );
 }
 
-=head2 mergeable_states
+=head2 open_pull_states
 
-    my %state_of = $github->mergeable_states;
+    my %state_of = $github->open_pull_states;
 
-Returns pairs of number and GitHub's C<mergeable> state for every open pull
-request: C<MERGEABLE>, C<CONFLICTING>, or C<UNKNOWN> while GitHub works it out.
+Returns pairs of number and a hashref for every open pull request, with:
+
+=over
+
+=item C<mergeable>
+
+GitHub's mergeable state: C<MERGEABLE>, C<CONFLICTING>, or C<UNKNOWN> while
+GitHub works it out.
+
+=item C<review_decision>
+
+GitHub's review decision: C<APPROVED>, C<CHANGES_REQUESTED>, C<REVIEW_REQUIRED>,
+or undef.
+
+=item C<approved_by>, C<changes_requested_by>
+
+The logins of the reviewers whose latest review approved or requested changes.
+
+=back
+
 Uses one GraphQL request per 100 pull requests, so it needs a token.
 
 =cut
 
-my $mergeable_query = <<~'END';
+my $states_query = <<~'END';
     query ( $owner: String!, $name: String!, $after: String ) {
       repository( owner: $owner, name: $name ) {
         pullRequests( states: OPEN, first: 100, after: $after ) {
           pageInfo { hasNextPage endCursor }
-          nodes { number mergeable }
+          nodes {
+            number mergeable reviewDecision
+            latestOpinionatedReviews( first: 50 ) { nodes { state author { login } } }
+          }
         }
       }
     }
     END
 
-sub mergeable_states ($self) {
+sub open_pull_states ($self) {
     my ( $owner, $name ) = split m{/}, $self->repo, 2;
     my ( %states, $after );
     while (1) {
         my $pulls =
-          $self->_graphql( $mergeable_query, owner => $owner, name => $name, after => $after )
+          $self->_graphql( $states_query, owner => $owner, name => $name, after => $after )
           ->{repository}{pullRequests};
-        $states{ $_->{number} } = $_->{mergeable} for $pulls->{nodes}->@*;
+        $states{ $_->{number} } = $self->_pull_state($_) for $pulls->{nodes}->@*;
         last if not $pulls->{pageInfo}{hasNextPage};
         $after = $pulls->{pageInfo}{endCursor};
     }
     return %states;
+}
+
+# Deleted accounts have no author, and GitHub shows them as "ghost".
+sub _pull_state ( $self, $node ) {
+    my %logins_by_state;
+    push $logins_by_state{ $_->{state} }->@*, $_->{author} ? $_->{author}{login} : "ghost"
+      for $node->{latestOpinionatedReviews}{nodes}->@*;
+    return {
+        mergeable            => $node->{mergeable},
+        review_decision      => $node->{reviewDecision},
+        approved_by          => $logins_by_state{APPROVED}          // [],
+        changes_requested_by => $logins_by_state{CHANGES_REQUESTED} // [],
+    };
 }
 
 # Dies on errors in the answer, because GraphQL reports them with status 200.
