@@ -364,7 +364,7 @@ my $style = <<~'END';
     .pr h2 { font-size: 18px; margin: 0 0 4px; }
     .meta, .links { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
     .links a, .meta a { color: var(--fg); }
-    .state { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 2px; }
+    .state { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 2px; white-space: nowrap; }
     .state.open { color: var(--comment); } .state.merged { color: var(--doc); } .state.closed, .state.draft { color: var(--muted); }
     .state.approved { color: var(--card); background: var(--comment); border-color: var(--comment); } .state.changes { color: var(--med); }
     .what { margin: 6px 0 10px; }
