@@ -5,6 +5,7 @@ use experimental qw( signatures postderef );
 use Exporter 'import';
 use CommonMark;
 use Digest::SHA 'sha256_base64';
+use Encode 'encode_utf8';
 use HTML::Entities 'encode_entities';
 use List::Util qw( max min sum0 );
 use Path::Tiny 'path';
@@ -405,7 +406,8 @@ my $script = <<~'END';
         for (const toggle of document.querySelectorAll("button[data-all]"))
             toggle.setAttribute("aria-pressed", shown.size === boxes.length ? "true" : shown.size ? "mixed" : "false");
         const openOnly = document.querySelector("#open-only")?.checked;
-        const author = document.querySelector("#author")?.value;
+        const picked = id => [...(document.querySelector(id)?.selectedOptions ?? [])].map(option => option.value);
+        const shownAuthors = picked("#show-authors"), hiddenAuthors = picked("#hide-authors");
         const hiddenCats = [...document.querySelectorAll("button[data-hide][aria-pressed=true]")].map(b => b.dataset.hide);
         const hiddenPlats = new Set(platformButtons().filter(isHidden).map(b => b.dataset.plat));
         for (const toggle of document.querySelectorAll("button[data-plat-all], button[data-plat-group]")) {
@@ -415,7 +417,9 @@ my $script = <<~'END';
         for (const li of document.querySelectorAll("li[data-cat]"))
             li.hidden = !shown.has(li.dataset.cat);
         for (const el of document.querySelectorAll("[data-state]"))
-            el.hidden = (openOnly && el.dataset.state !== "open") || (author && el.dataset.author !== author)
+            el.hidden = (openOnly && el.dataset.state !== "open")
+                || (shownAuthors.length > 0 && !shownAuthors.includes(el.dataset.author))
+                || hiddenAuthors.includes(el.dataset.author)
                 || !!el.dataset.cats?.split(" ").some(cat => hiddenCats.includes(cat))
                 || (hiddenPlats.size > 0 && !el.dataset.platforms?.split(" ").some(tag => tag && !hiddenPlats.has(tag)));
         limitRows();
@@ -430,6 +434,14 @@ my $script = <<~'END';
     const platformButtons = group => [...document.querySelectorAll("button[data-plat]")]
         .filter(b => !group || group.split(" ").includes(b.dataset.plat));
     document.addEventListener("change", apply);
+    // Only the index loads Tom Select. Picked authors show as their login alone,
+    // while the list shows the name and count too.
+    if (window.TomSelect)
+        for (const select of document.querySelectorAll(".controls select[multiple]"))
+            new TomSelect(select, {
+                plugins: ["remove_button"], maxOptions: null, onChange: apply,
+                render: { item: (data, escape) => `<div>@${escape(data.value)}</div>` },
+            });
     document.addEventListener("click", event => {
         const hide = event.target.closest("button.hide-cat, button.hide-plat");
         if (hide) {
@@ -620,10 +632,39 @@ my $script = <<~'END';
     setInterval(relabel, 60000);
     END
 
-sub page ( $title, $body ) {
+# Tom Select turns the author filters into multi-selects with a search field. It
+# is inlined like the page's own script, because the Content-Security-Policy
+# allows no script from files, and without its source map line, which points at
+# a file that isn't there.
+my $tom_select = path(__FILE__)->absolute->parent(3)->child(qw( vendor tom-select ));
+my $tom_select_script =
+  $tom_select->child("tom-select.complete.min.js")->slurp_utf8 =~
+  s{^//# sourceMappingURL=.*\n?}{}mr;
+my $tom_select_style =
+  $tom_select->child("tom-select.min.css")->slurp_utf8 =~ s{/\*# sourceMappingURL=.*?\*/\s*}{}r;
+
+# Makes Tom Select's controls look like the page's other filter buttons.
+my $picker_style = <<~'END';
+    .controls .ts-wrapper { min-width: 13em; max-width: 30em; }
+    .controls .ts-control { font-size: 13px; padding: 2px 8px; min-height: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: inherit; }
+    .controls .ts-wrapper.focus .ts-control, .controls .ts-control:hover { border-color: currentColor; box-shadow: none; }
+    .controls .ts-control input { font-size: 13px; color: inherit; }
+    .controls .ts-control input::placeholder { color: var(--muted); }
+    .controls .ts-wrapper.multi .ts-control > .item { font-size: 13px; margin: 1px 4px 1px 0; padding: 0 2px 0 8px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--line) 70%, transparent); color: inherit; }
+    .controls .ts-wrapper.plugin-remove_button .item .remove { border-left: 0; color: var(--muted); }
+    .controls .ts-wrapper.plugin-remove_button .item .remove:hover { background: none; color: inherit; }
+    .controls .ts-dropdown { font-size: 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); margin-top: 4px; }
+    .controls .ts-dropdown .active { background: color-mix(in srgb, var(--line) 70%, transparent); color: inherit; }
+    END
+
+sub page ( $title, $body, %options ) {
+    my @scripts = ( $options{pickers} ? $tom_select_script : (), $script );
     my $csp =
-      "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'sha256-"
-      . sha256_base64($script) . "='";
+      "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src " . join " ",
+      map "'sha256-${\ sha256_base64( encode_utf8($_) ) }='", @scripts;
+    my $styles = join "", map "<style>$_</style>\n",
+      $options{pickers} ? ( $tom_select_style, $picker_style ) : ();
+    my $script_tags = join "\n", map "<script>$_</script>", @scripts;
     return <<~"END";
     <!DOCTYPE html>
     <html lang="en">
@@ -634,13 +675,13 @@ sub page ( $title, $body ) {
     <meta name="robots" content="noindex">
     <title>${\ h($title) }</title>
     <style>$style</style>
-    <noscript><style>.controls { display: none; } table.summary th { cursor: auto; }</style></noscript>
+    $styles<noscript><style>.controls { display: none; } table.summary th { cursor: auto; }</style></noscript>
     </head>
     <body>
     <main>
     $body
     </main>
-    <script>$script</script>
+    $script_tags
     </body>
     </html>
     END
@@ -744,8 +785,10 @@ sub report_filters (@reports) {
     return <<~"END";
     <div class="controls">
     <strong>Show:</strong>
-    <select id="author" aria-label="author">
-    <option value="">all authors</option>
+    <select id="show-authors" multiple placeholder="only these authors&hellip;" aria-label="show only pull requests by these authors">
+    $options
+    </select>
+    <select id="hide-authors" multiple placeholder="hide authors&hellip;" aria-label="hide pull requests by these authors">
     $options
     </select>
     $open_only
@@ -946,7 +989,7 @@ sub index_page ( $config, $cost, @reports ) {
       map "$_->[0]: $_->[1]", @impact_scale;
     my $platform_title = "the platforms or compilers a change is limited to, or all;&#10;"
       . "a question mark: it might break there;&#10;a dashed outline: perl5's CI doesn't build there";
-    return page( "LLM Reviews of Perl5 Pull Requests", <<~"END" );
+    return page( "LLM Reviews of Perl5 Pull Requests", <<~"END", pickers => 1 );
     <h1>LLM Reviews of Perl5 Pull Requests</h1>
     <p class="sub">Updated ${\ display_time( now_iso() ) }. Also as <a href="index.json">JSON</a>.</p>
     ${\ stats_html( $config, @reports ) }

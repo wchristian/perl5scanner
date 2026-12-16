@@ -5,6 +5,7 @@ use experimental qw( signatures postderef );
 use FindBin;
 use lib "$FindBin::Bin/lib", "$FindBin::Bin/../lib";
 use Digest::SHA 'sha256_base64';
+use Encode 'encode_utf8';
 use POSIX ();
 use Path::Tiny 'tempdir';
 use Perl5Scanner::Files qw( load_config read_json write_json );
@@ -154,13 +155,14 @@ subtest "pages and the index" => sub {
       "review times are machine-readable, with a readable fallback";
 
     my $index_html = $out->child("index.html")->slurp_utf8;
-    like $index_html, qr/<select id="author".*id="open-only".*<table class="summary">/s,
+    like $index_html,
+      qr/id="show-authors" multiple.*id="hide-authors" multiple.*id="open-only".*<table/s,
       "the author and open-only filters sit above the table";
     like $index_html, qr/<table class="summary">.*Show findings:.*<section class="pr"/s,
       "the finding filters above the cards";
     like $index_html,
-      qr{<option value="">all authors</option>\n<option value="x">\@x, Name 1 \(1\)</option>},
-      "the author filter lists each author with name and count";
+      qr{<select id="hide-authors" [^>]*>\n<option value="x">\@x, Name 1 \(1\)</option>},
+      "the author filters list each author with name and count";
     like $index_html, qr{\@x, Name 1 \(1\)</option>\n<option value="y">\@y, Name 2 \(1\)</option>},
       "sorted by login";
     like $index_html, qr{</table>\n<button [^>]*id="more" hidden>show more</button>\n},
@@ -250,9 +252,12 @@ qr{title="how much Perl users would care, from 0 to 10:&#10;0: nobody would noti
 qr{<p class="verdict">Needs work\.</p>\n<p class="impact"><strong>Impact 8/10, a large part of Perl users:</strong> Fixes <code>&lt;b&gt;</code> for &quot;everyone&quot;, in every program that prints bold text\.</p>\n},
       "the card shows the impact after the verdict";
     my @scripts = $index_html =~ m{<script>(.*?)</script>}gs;
-    is scalar @scripts, 1, "the page has exactly one script";
-    like $index_html, qr/script-src 'sha256-\Q${\ sha256_base64( $scripts[0] ) }\E='/,
-      "that script is allowed by its hash";
+    is scalar @scripts, 2, "the index has two scripts";
+    like $scripts[0], qr/\A\/\*\*\n\* Tom Select v/, "Tom Select first, for the author filters";
+    my ( $library, $own ) = map sha256_base64( encode_utf8($_) ), @scripts;
+    like $index_html, qr/script-src 'sha256-\Q$library\E=' 'sha256-\Q$own\E='/,
+      "both are allowed by their hash";
+    is scalar( () = $page =~ m{<script>}g ), 1, "a report page has only its own script";
 };
 
 subtest "findings that the filter dropped are left out everywhere" => sub {
@@ -431,7 +436,7 @@ subtest "pages have no expiry box when nothing expires soon" => sub {
     my $index_html = $out->child("index.html")->slurp_utf8;
     unlike $index_html, qr/class="expiry"/;
     unlike $index_html, qr/id="open-only"/, "no open-only filter while no pull request is closed";
-    like $index_html,   qr/<select id="author"/, "but still the author filter";
+    like $index_html,   qr/<select id="show-authors"/, "but still the author filters";
 };
 
 done_testing;
