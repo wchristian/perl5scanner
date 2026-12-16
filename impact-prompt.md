@@ -28,3 +28,5 @@ Answer with a single JSON object and nothing else, in this form:
 ```
 
 `impact` is a whole number from 0 to 10.
+
+Write the reason as a full, natural sentence for Perl users who haven't seen the pull request: say in words what changes for them, and name only the identifiers they would recognize, without strings of them joined by slashes or commas.

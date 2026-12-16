@@ -38,3 +38,5 @@ Answer with a single JSON object and nothing else, in this form:
   "reason": "One sentence: which platforms the change is limited to, and why, or that it isn't. If at_risk is not empty, a second sentence on why."
 }
 ```
+
+Write the reason as full, natural sentences for readers who haven't seen the pull request, and name only the files or identifiers they need, without strings of them joined by slashes or commas.

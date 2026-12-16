@@ -12,7 +12,7 @@ Keep every other finding that suggests a concrete change to the pull request, ho
 
 Don't judge whether a finding is correct: you can't see the code, and the reviewer could.
 
-Then write a new verdict, one sentence, that fits the findings you kept: is the pull request ready to merge, and if not, what most needs doing. Findings of severity `low` are optional, so if only those are left, or none, it is ready to merge. Don't mention dropped findings.
+Then write a new verdict, one sentence, that fits the findings you kept: is the pull request ready to merge, and if not, what most needs doing. Findings of severity `low` are optional, so if only those are left, or none, it is ready to merge. Don't mention dropped findings. Write the verdict as a full, natural sentence, the way a perl5 developer would say it to a colleague, not as a status line joined to a list with a semicolon or colon.
 
 The report:
 
