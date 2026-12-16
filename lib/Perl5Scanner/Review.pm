@@ -24,7 +24,8 @@ Perl5Scanner::Review - run Claude Code on queued pull requests
 
 Each review happens in C<reviews/E<lt>numberE<gt>/E<lt>shaE<gt>/> under the state
 directory, which holds only C<pr.md> (metadata, commits, description and
-discussion) and C<pr.diff>. Claude Code runs there with the settings file from
+discussion), C<pr.diff> and, for pull requests with several commits, their own
+diffs in C<commits.diff>. Claude Code runs there with the settings file from
 the configuration, which allows nothing but reading files in that directory and
 in the blead checkout, and running read-only git commands on the checkout through
 F<bin/git-mcp> (see L<Perl5Scanner::Review::GitTool>). Claude Code makes sure
@@ -182,6 +183,8 @@ sub review_entry ( $config, $pending, %options ) {
     write_json( $dir->child("meta.json"), $meta );
     $dir->child("pr.md")->spew_utf8( pr_markdown($pull) );
     $queue_dir->child("pr.diff")->copy( $dir->child("pr.diff") );
+    my $commit_diffs = $queue_dir->child("commits.diff");
+    $commit_diffs->copy( $dir->child("commits.diff") ) if $commit_diffs->exists;
     my $output = $dir->child("claude.json");
     my $exit   = run_in_dir(
         $dir, $output,

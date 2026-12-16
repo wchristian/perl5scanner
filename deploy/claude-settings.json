@@ -3,6 +3,7 @@
     "allow": [
       "Read(./pr.md)",
       "Read(./pr.diff)",
+      "Read(./commits.diff)",
       "Read(//var/lib/perl5scanner/perl5/**)",
       "mcp__git__git"
     ],

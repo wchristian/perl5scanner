@@ -5,7 +5,7 @@ use experimental qw( signatures postderef );
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use Path::Tiny 'tempdir';
-use Perl5Scanner::Fetch::FilteredDiff 'filtered_diff';
+use Perl5Scanner::Fetch::FilteredDiff qw( filtered_diff commit_diffs );
 
 my $upstream = tempdir;
 
@@ -78,6 +78,16 @@ subtest "reuses the clone and fetches new commits into it" => sub {
 
 subtest "dies if git can't fetch" => sub {
     like dies { filtered_diff( $config, $base, "f" x 40 ) }, qr/git .*fetch.* failed/;
+};
+
+subtest "gives each commit's own diff, oldest first, without CPAN files" => sub {
+    chomp( my $pr_head = `git -C $upstream rev-parse pr` );
+    my $diffs = commit_diffs( $config, $base, $pr_head );
+    my $header = qr/^### Commit [0-9a-f]{40}: /m;
+    like $diffs, qr/\A${header}pr\n.*^-one\n\+two\n.*${header}more\n.*^-two\n\+three\n/ms,
+      "the first commit's change, then the second one's";
+    unlike $diffs, qr/b\.c|Foo/, "neither blead's own change nor the CPAN file";
+    like $diffs,   qr/embed\.h/, "but generated files are kept";
 };
 
 done_testing;

@@ -5,7 +5,7 @@ use experimental qw( signatures postderef );
 use Exporter 'import';
 use Feature::Compat::Try;
 use Path::Tiny 'path';
-use Perl5Scanner::Fetch::FilteredDiff 'filtered_diff';
+use Perl5Scanner::Fetch::FilteredDiff qw( filtered_diff commit_diffs );
 use Perl5Scanner::Files qw( read_json write_json now_iso );
 use Perl5Scanner::Review 'pending_reviews';
 
@@ -33,6 +33,9 @@ comments on diff lines and reviews. Diffs larger than C<max_diff_bytes>, or too
 large for GitHub to send, are made from git instead, without the files listed in
 C<omitted_files> (see L<Perl5Scanner::Fetch::FilteredDiff>). If that is still
 too large, or git fails, no diff is saved, and C<pr.json> marks it as too large.
+For a pull request with more than one commit, C<commits.diff> holds each
+commit's own diff from git, unless it is larger than C<max_diff_bytes> or git
+fails.
 
 Also keeps C<prs.json> up to date: title, author and state of every pull request
 that is open or has been queued, so that the index can show which ones were
@@ -114,6 +117,7 @@ sub queue_pull ( $github, $config, $users, $pull, $dir ) {
     my ( $diff, $omitted ) = reviewable_diff( $github, $config, $pull );
     $users->{ $pull->{user}{login} } //= $github->user_name( $pull->{user}{login} );
     my $too_large = ( not defined $diff or length $diff > $config->{max_diff_bytes} );
+    my @commits   = map commit_summary($_), $github->pull_commits($number);
     my %entry     = (
         pull_summary( $pull, $users )->%*,
         body          => $pull->{body} // "",
@@ -128,11 +132,15 @@ sub queue_pull ( $github, $config, $users, $pull, $dir ) {
         too_large     => $too_large    ? 1            : 0,
         omitted_files => $omitted,
         same_diff_as  => same_diff_as( $config, $number, $diff ),
-        commits       => [ map commit_summary($_), $github->pull_commits($number) ],
+        commits       => \@commits,
         discussion    => [ discussion( $github, $number ) ],
     );
     $dir->mkpath;
     $dir->child("pr.diff")->spew_utf8($diff) if not $too_large;
+    my $commit_diffs =
+      ( @commits > 1 and not $too_large ) ? reviewable_commit_diffs( $config, $pull ) : undef;
+    $dir->child("commits.diff")->spew_utf8($commit_diffs)
+      if defined $commit_diffs and length $commit_diffs <= $config->{max_diff_bytes};
     write_json( $dir->child("pr.json"), \%entry );
     return \%entry;
 }
@@ -146,6 +154,16 @@ sub reviewable_diff ( $github, $config, $pull ) {
         # diff can't stop every later fetch.
         warn "can't make a filtered diff for #$pull->{number}: $error";
         return ( $diff, [] );
+    }
+}
+
+# Leaves the commit diffs out if git fails, instead of stopping the fetch,
+# because the review still works from the combined diff without them.
+sub reviewable_commit_diffs ( $config, $pull ) {
+    try { return commit_diffs( $config, $pull->{base}{sha}, $pull->{head}{sha} ) }
+    catch ($error) {
+        warn "can't make the commit diffs for #$pull->{number}: $error";
+        return undef;
     }
 }
 

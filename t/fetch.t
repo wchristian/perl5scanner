@@ -231,6 +231,57 @@ subtest "marks diffs too large if git fails" => sub {
     ok !$dir->child(qw( queue 7 head7 pr.diff ))->exists;
 };
 
+sub two_commit_pull ($number) {
+    my $github = FakeGitHub->new( pulls => [ FakeGitHub::fake_pull( number => $number ) ] );
+    $github->commit_count->{$number} = 2;
+    return $github;
+}
+
+subtest "saves each commit's own diff for pull requests with several commits" => sub {
+    my $dir    = tempdir;
+    my $github = two_commit_pull(7);
+    my @asked;
+    no warnings 'redefine';
+    local *Perl5Scanner::Fetch::commit_diffs = sub ( $config, @shas ) {
+        @asked = @shas;
+        return "### Commit c7: one\n";
+    };
+    fetch_pulls( github => $github, config => config_in($dir) );
+    is \@asked, [qw( base7 head7 )], "from the base to the head commit";
+    is $dir->child(qw( queue 7 head7 commits.diff ))->slurp_utf8, "### Commit c7: one\n";
+};
+
+subtest "saves no commit diffs for a single commit" => sub {
+    my $dir    = tempdir;
+    my $github = FakeGitHub->new( pulls => [ FakeGitHub::fake_pull( number => 7 ) ] );
+    no warnings 'redefine';
+    local *Perl5Scanner::Fetch::commit_diffs = sub (@) { die "not asked\n" };
+    fetch_pulls( github => $github, config => config_in($dir) );
+    ok !$dir->child(qw( queue 7 head7 commits.diff ))->exists, "pr.diff already shows it";
+};
+
+subtest "saves no commit diffs that are too large" => sub {
+    my $dir    = tempdir;
+    my $github = two_commit_pull(7);
+    no warnings 'redefine';
+    local *Perl5Scanner::Fetch::commit_diffs = sub (@) { "z" x 200 };
+    fetch_pulls( github => $github, config => config_in( $dir, max_diff_bytes => 100 ) );
+    ok $dir->child(qw( queue 7 head7 pr.diff ))->exists;
+    ok !$dir->child(qw( queue 7 head7 commits.diff ))->exists;
+};
+
+subtest "queues the pull request without commit diffs if git fails" => sub {
+    my $dir    = tempdir;
+    my $github = two_commit_pull(7);
+    no warnings 'redefine';
+    local *Perl5Scanner::Fetch::commit_diffs = sub (@) { die "git fetch failed\n" };
+    my $entry;
+    like warning { ($entry) = fetch_pulls( github => $github, config => config_in($dir) ) },
+      qr/can't make the commit diffs for #7: git fetch failed/;
+    is $entry->{number}, 7;
+    ok !$dir->child(qw( queue 7 head7 commits.diff ))->exists;
+};
+
 subtest "updates the state of pulls that are no longer open" => sub {
     my $dir    = tempdir;
     my $config = config_in($dir);

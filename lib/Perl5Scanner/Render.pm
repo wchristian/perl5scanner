@@ -1022,15 +1022,16 @@ sub prompt_page ($config) {
     </div>
     <aside class="prompt-side">
     <h2>How a review runs</h2>
-    <p>Claude Code starts in a directory with two files: <code>pr.md</code>, with the pull request's
-    number, title, author, size, commits, description and discussion, and <code>pr.diff</code>, its full
-    diff. In the prompt, <code>{{blead_sha}}</code> and <code>{{checkout_dir}}</code> are replaced by the
+    <p>Claude Code starts in a directory with the pull request's files: <code>pr.md</code>, with its
+    number, title, author, size, commits, description and discussion, <code>pr.diff</code>, its full
+    diff, and for pull requests with several commits <code>commits.diff</code>, each commit's own diff.
+    In the prompt, <code>{{blead_sha}}</code> and <code>{{checkout_dir}}</code> are replaced by the
     blead commit and the path of a read-only checkout of blead with its full history. The command is:</p>
     <pre><code>timeout $config->{review_timeout} claude -p "&lt;the prompt&gt;" --model $model --output-format json --settings claude-settings.json --mcp-config claude-mcp.json --strict-mcp-config --json-schema "&lt;the schema&gt;"</code></pre>
     <p>The schema describes the JSON that the prompt asks for, so that Claude Code returns the answer in
     that shape. The answer is rendered with all HTML removed.</p>
     <h2>What Claude Code may do</h2>
-    <p>These settings let it read the two files and the blead checkout, and run read-only git commands on
+    <p>These settings let it read these files and the blead checkout, and run read-only git commands on
     the checkout through <a href="$code/blob/main/lib/Perl5Scanner/Review/GitTool.pm">a tool</a> that
     allows only listed subcommands and options. It can't run other commands, write files or reach the
     network.</p>

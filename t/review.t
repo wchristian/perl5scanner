@@ -18,7 +18,7 @@ $bin->child("claude")->spew_raw(<<~'END');
     exit 3 if $ENV{FAKE_CLAUDE_FAIL};
     open my $args, ">", "args.txt" or die;
     print $args join( "\n", @ARGV ), "\n";
-    my $seen = join " ", grep -e, qw( pr.md pr.diff );
+    my $seen = join " ", grep -e, qw( pr.md pr.diff commits.diff );
     my $answer = $ENV{FAKE_CLAUDE_ANSWER}
       // qq({"summary":"Saw $seen","verdict":"Fine.","findings":)
       . qq([{"category":"test","severity":"med","checked":true,"text":"No test."}]});
@@ -151,6 +151,15 @@ subtest "a review runs Claude Code in a directory with only the pull request's f
     like $args, qr/^--json-schema\n\{.*"findings"/m, "the answer has to fit a schema";
     like $args, qr/^Read \/blead at bleadsha\.$/m,   "the prompt names the blead checkout";
     is review_capacity($config)->{left}, 19, "the review counts against the limit";
+};
+
+subtest "a review also sees each commit's own diff, if fetch saved them" => sub {
+    my $dir    = tempdir;
+    my $config = state_with_queue( $dir, 3 );
+    $dir->child(qw( queue 3 head3 commits.diff ))->spew_raw("### Commit c1: one\n");
+    review_entry( $config, pending_reviews($config) );
+    is read_json( $dir->child(qw( reviews 3 head3 review.json )) )->{summary},
+      "Saw pr.md pr.diff commits.diff";
 };
 
 subtest "the review limit counts the starts of the last 24 hours" => sub {

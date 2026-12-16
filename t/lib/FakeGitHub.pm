@@ -15,8 +15,9 @@ FakeGitHub - stands in for Perl5Scanner::GitHub in tests
 Keeps pull requests, their discussion and user names in memory and records
 created comments in C<created>. C<comment>, C<review_comment> and C<review>
 map pull request numbers to lists of API-shaped hashrefs, C<mergeable> maps
-them to GitHub's mergeable state, C<MERGEABLE> where it has none, and
-C<review_states> to the review fields of C<open_pull_states>.
+them to GitHub's mergeable state, C<MERGEABLE> where it has none,
+C<review_states> to the review fields of C<open_pull_states>, and
+C<commit_count> to the number of commits, 1 where it has none.
 
 =cut
 
@@ -30,6 +31,7 @@ lazy names          => sub { {} };
 lazy created        => sub { [] };
 lazy mergeable      => sub { {} };
 lazy review_states  => sub { {} };
+lazy commit_count   => sub { {} };
 
 sub open_pulls ($self) { grep +( $_->{state} eq "open" ), $self->pulls->@* }
 
@@ -57,8 +59,12 @@ sub pull_diff ( $self, $number ) {
     return "diff --git a/x b/x\n+change $number\n";
 }
 
-sub pull_commits ( $self, $number )    #
-{ +{ sha => "c$number", commit => { message => "Fix $number" } } }
+sub pull_commits ( $self, $number ) {
+    my $count = $self->commit_count->{$number} // 1;
+    return
+      map +{ sha => "c$number" . ( $_ > 1 ? "-$_" : "" ), commit => { message => "Fix $number" } },
+      1 .. $count;
+}
 
 sub comments        ( $self, $number ) { ( $self->comment->{$number}        // [] )->@* }
 sub review_comments ( $self, $number ) { ( $self->review_comment->{$number} // [] )->@* }

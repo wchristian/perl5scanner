@@ -5,7 +5,7 @@ use experimental qw( signatures postderef );
 use Exporter 'import';
 use Path::Tiny 'path';
 
-our @EXPORT_OK = qw( filtered_diff );
+our @EXPORT_OK = qw( filtered_diff commit_diffs );
 
 =head1 NAME
 
@@ -14,6 +14,9 @@ Perl5Scanner::Fetch::FilteredDiff - the reviewable part of a pull request's diff
 =head1 SYNOPSIS
 
     my ( $diff, $omitted ) = filtered_diff( $config, $base_sha, $head_sha );
+    my $commit_diffs = commit_diffs( $config, $base_sha, $head_sha );
+
+=head2 filtered_diff
 
 For pull requests whose diff is too large for GitHub to send, or for
 C<max_diff_bytes>. Keeps a blobless bare clone of C<checkout_url> in
@@ -38,6 +41,24 @@ sub filtered_diff ( $config, $base, $head ) {
     my @excludes = ( ":(exclude)cpan/", map ":(exclude,literal)$_->{path}", @omitted );
     my $diff     = git_output( $repo, "diff", "--no-renames", $range, "--", ".", @excludes );
     return ( $diff, \@omitted );
+}
+
+=head2 commit_diffs
+
+Returns each commit's own diff, oldest first, each after a line with the
+commit's sha and subject, without the files under F<cpan/>. The combined diff
+hides what a single commit did, such as tests that one commit adds as TODO and
+the next one enables. Fetches the two commits into C<pr_repo_dir> like
+L</filtered_diff>, and dies if git fails.
+
+=cut
+
+sub commit_diffs ( $config, $base, $head ) {
+    my $repo = $config->{pr_repo_dir};
+    update_repo( $repo, $config->@{qw( checkout_url checkout_branch )}, $base, $head );
+    return git_output( $repo, "log", "--reverse", "--no-renames", "--patch",
+        "--format=### Commit %H: %s%n",
+        "$base..$head", "--", ".", ":(exclude)cpan/" );
 }
 
 sub update_repo ( $repo, $url, $branch, @shas ) {
