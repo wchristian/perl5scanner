@@ -1,0 +1,200 @@
+#!/usr/bin/perl
+use strictures 2;
+use experimental qw( signatures postderef );
+
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use Getopt::Long 'GetOptions';
+use List::Util 'min';
+use Path::Tiny 'path';
+use POSIX 'strftime';
+use Perl5Scanner::Files qw( read_json write_json iso_time );
+use Perl5Scanner::Host qw( lock_pipeline run_command run_in_chroot );
+
+=head1 NAME
+
+redo-open - review all open pull requests again, for example after a change of the prompts
+
+=head1 SYNOPSIS
+
+    /srv/p5review/root/opt/perl5scanner/deploy/redo-open [--jobs 3] [--limit 10]
+
+Run as root on the host. Fetches every open pull request anew, or with C<--limit>
+only that many of the newest, and runs all steps of F<bin/review> on each, several
+pull requests at a time. The normal pipeline keeps running meanwhile, and these
+reviews don't count against C<max_reviews_per_day>.
+
+A finished report replaces the old one on the pages with the next run of the
+pipeline. Pull requests are skipped when their newest commit already has a merged
+review, when their diff is too large, or when they get a new push in the meantime.
+
+Works in F</var/lib/perl5scanner-redo> in the chroot, which must not exist yet.
+The replaced reports end up in its C<replaced> folder, so delete the whole folder
+once the new ones look right. Prints the expected end after each pull request.
+
+To stop early, kill this program; its jobs then still finish the pull requests
+that they are working on. To continue, delete the folder and start again, which
+skips everything that was finished.
+
+C<P5REVIEW_ROOT> and C<P5REVIEW_CLAUDE_TOKEN> override the chroot and the Claude
+Code token file.
+
+=cut
+
+# cron's PATH lacks the sbin directories, where chroot lives
+$ENV{PATH} = "/usr/sbin:/usr/bin:/sbin:/bin";
+$| = 1;
+my %option = ( jobs => 3, limit => 1_000_000 );
+die "usage: redo-open [--jobs n] [--limit n]\n"
+  if not GetOptions( \%option, "jobs=i", "limit=i" );
+my $root         = path( $ENV{P5REVIEW_ROOT} || "/srv/p5review/root" );
+my $claude_token = $ENV{P5REVIEW_CLAUDE_TOKEN} || "/srv/p5review/claude-token";
+my %uid          = ( review => 2101, post => 2102 );
+my $live         = $root->child("var/lib/perl5scanner");
+my $work_path    = "/var/lib/perl5scanner-redo";
+my $work         = $root->child($work_path);
+die "$work exists already, from another run\n" if $work->exists;
+
+fetch_open_pulls();
+my @pulls = grep +( !$_->{too_large} and !is_merged( $_->{number}, $_->{sha} ) ), fetched_pulls();
+report( scalar @pulls . " pull requests to review, $option{jobs} at a time" );
+review_all(@pulls);
+
+sub fetch_open_pulls () {
+    my $state = $work->child("fetched");
+    run_command( "install", "-d", "-o", $uid{post}, "-g", $uid{post}, "$state" );
+    # Saves a request to GitHub for the name of each author.
+    $live->child("users.json")->copy( $state->child("users.json") );
+    my $config = write_config( "fetched", max_new_per_run => $option{limit} );
+    report("fetching the open pull requests");
+    # The fetch updates the same clones as the pipeline's.
+    die "the pipeline lock stayed taken\n" unless    #
+      my $lock = lock_pipeline(3600);
+    die "bin/fetch failed\n"
+      if run_in_chroot( $root, $uid{post}, "/opt/perl5scanner/bin/fetch", config => $config );
+    return;
+}
+
+sub write_config ( $name, %changes ) {
+    my $config = read_json( $root->child("etc/perl5scanner.json") );
+    write_json( $work->child("$name.json"),
+        { $config->%*, state_dir => "$work_path/$name", %changes } );
+    return "$work_path/$name.json";
+}
+
+sub fetched_pulls () {
+    my @entries = map read_json( $_->child("pr.json") ), map $_->children,
+      $work->child("fetched/queue")->children;
+    return sort { $b->{number} <=> $a->{number} }
+      map +{ $_->%{qw( number too_large )}, sha => $_->{head_sha} }, @entries;
+}
+
+sub is_merged ( $number, $sha ) {
+    my $merge = read_json( $live->child( reviews => $number, $sha, "merge.json" ), {} );
+    return ( $merge->{status} // "" ) eq "merged";
+}
+
+sub review_all (@pulls) {
+    my ( $started, $done, %number_of ) = ( time, 0 );
+    my $total = @pulls;
+    while ( @pulls or %number_of ) {
+        while ( @pulls and keys %number_of < $option{jobs} ) {
+            my $pull = shift @pulls;
+            my $pid  = fork // die "can't fork: $!\n";
+            exit review_pull( $pull->@{qw( number sha )} ) if not $pid;
+            $number_of{$pid} = $pull->{number};
+        }
+        delete $number_of{ wait() };
+        $done++;
+        my $left = ( time - $started ) / $done * ( $total - $done );
+        my $end  = iso_time( time + $left );
+        report( sprintf "%d of %d done, %.1f hours left, until $end", $done, $total, $left / 3600 );
+    }
+    report("finished");
+    return;
+}
+
+sub review_pull ( $number, $sha ) {
+    my $state = $work->child($number);
+    $state->child($_)->mkpath for qw( queue reviews );
+    $work->child( fetched => queue => $number )->move( $state->child( queue => $number ) );
+    $work->child("fetched/blead.json")->copy( $state->child("blead.json") );
+    run_command( "chown", "-R", "$uid{review}:$uid{review}", "$state" );
+    my $review = $state->child( reviews => $number, $sha );
+    my $config = write_config(
+        $number,
+        max_reviews_per_day => 0,
+        review_boost        =>
+          { extra => 100, from => iso_time( time - 60 ), until => iso_time( time + 7 * 86400 ) },
+    );
+    my $ok = eval { run_review_steps( $config, $review ); publish( $number, $sha, $review ); 1 };
+    report( "#$number FAILED: " . $@ =~ s/\s+\z//r ) if not $ok;
+    return $ok ? 0 : 1;
+}
+
+# Retries for most of a day while the usage limit of the Claude subscription is
+# reached, but only a few times after other errors, which may never go away.
+sub run_review_steps ( $config, $review ) {
+    my ( $wait, $retries ) = ( 60, 0 );
+    while (1) {
+        my $status = 0;
+        $status = run_in_chroot(
+            $root, $uid{review}, "/opt/perl5scanner/bin/review",
+            config       => $config,
+            token_on_fd3 => $claude_token,
+        ) until $status;
+        die "bin/review failed with exit status $status\n" if $status >> 8 != 2;
+        return unless    #
+          my @failed = failed_records($review);
+        my $max_retries = ( grep hit_usage_limit($_), @failed ) ? 20 : 3;
+        die "gave up on " . join( ", ", map $_->basename, @failed ) . "\n"
+          if $retries++ >= $max_retries;
+        $_->remove for @failed;
+        sleep $wait;
+        $wait = min( 2 * $wait, 3600 );
+    }
+}
+
+sub failed_records ($review) {
+    return grep +( ( read_json( $_, {} )->{status} // "" ) eq "failed" ),
+      map $review->child("$_.json"), qw( meta second merge impact platforms );
+}
+
+sub hit_usage_limit ($record) {
+    my $name   = $record->basename(".json");
+    my $output = $record->sibling( $name eq "meta" ? "claude.json" : "$name-claude.json" );
+    return 0 if not $output->exists;
+    my $json = $output->slurp_raw;
+    return ( $json =~ /"is_error":true/ and $json =~ /"result":"[^"]*\blimit\b/i );
+}
+
+sub publish ( $number, $sha, $review ) {
+    my $queue = $work->child( $number, queue => $number, $sha );
+    return report("#$number skipped, because it was pushed to or reviewed in the meantime")
+      if is_merged( $number, $sha )
+      or is_outdated( $number, $queue );
+    my $findings = read_json( $review->child("merge.json") )->{findings}->@*;
+    run_command( "chown", "-R", "$uid{post}:$uid{post}", "$queue" );
+    replace( $queue,  $live->child( queue   => $number, $sha ), $uid{post} );
+    replace( $review, $live->child( reviews => $number, $sha ), $uid{review} );
+    return report("#$number replaced, $findings findings");
+}
+
+sub is_outdated ( $number, $queue ) {
+    my $fetched_at = read_json( $queue->child("pr.json") )->{fetched_at};
+    my $dir        = $live->child( queue => $number );
+    my @others     = grep $_->basename ne $queue->basename, $dir->exists ? $dir->children : ();
+    return grep +( ( read_json( $_->child("pr.json"), {} )->{fetched_at} // "" ) gt $fetched_at ),
+      @others;
+}
+
+sub replace ( $new, $old, $uid ) {
+    my $backup = $work->child( replaced => $old->relative($live) );
+    $backup->parent->mkpath;
+    run_command( "install", "-d", "-o", $uid, "-g", $uid, $old->parent );
+    $old->move($backup) if $old->exists;
+    $new->move($old);
+    return;
+}
+
+sub report ($text) { print strftime( "%F %T UTC ", gmtime ), $text, "\n" }

@@ -51,6 +51,8 @@ On a Debian host with a 64-bit kernel, as root:
 
 `deploy/run` mounts what the chroot needs (`/proc`, `/dev`, the document root) and runs the four steps in order, each as its user, under a lock.
 
+After a change to the prompts, [deploy/redo-open](deploy/redo-open) reviews all open pull requests again, next to the normal runs.
+
 ## Tests
 
     prove -l t
