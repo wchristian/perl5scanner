@@ -1091,6 +1091,8 @@ sub prompt_page ($config) {
     findings, labelled A1, A2, B1 and so on. The pages show the merged review without the findings that
     were refuted or ask for nothing. Older reports, up to 2026-12-20, come from a single review, without
     its findings of severity <code>low</code> that asked for nothing.
+    The merge is inspired by <a href="https://github.com/Ovid/paad">PAAD</a> by Ovid, whose
+    <code>/agentic-review</code> also has several reviewers and then checks their findings against the code.
     <a href="$code/commits/main/merge-prompt.md">Its history</a> is on GitHub.</p>
     <div class="prompt-text">
     $merge
