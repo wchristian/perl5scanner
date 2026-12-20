@@ -82,6 +82,7 @@ subtest "a run in its review step" => sub {
         {
             kind       => "review",
             number     => 2,
+            sha        => "bbb",
             title      => "Running one",
             started_at => "2026-12-10T13:00:00Z",
             eta        => "2026-12-10T13:04:00Z",
@@ -130,6 +131,7 @@ subtest "a running impact rating" => sub {
       {
         kind       => "impact",
         number     => 9,
+        sha        => "zzz",
         title      => undef,
         started_at => "2026-12-10T13:01:00Z",
         eta        => undef
@@ -155,10 +157,8 @@ subtest "a running last attempt leaves the number of other waiting ones as it is
     write_json( $state->child(qw( reviews 9 zzz impact.json )),
         { status => "running", last_attempt_at => "2026-12-10T13:01:00Z", attempts => 2 } );
     my $status = pipeline_status($config);
-    my $todo   = todo "a running last attempt is subtracted, though it doesn't count as waiting";
     is $status->{waiting}, 2;
     is $status->{unrated}, 2;
-    undef $todo;
     write_json( $meta_file, $meta );
     $state->child(qw( reviews 9 zzz impact.json ))->remove;
 };

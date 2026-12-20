@@ -30,7 +30,7 @@ Perl5Scanner::Pipeline - what the pipeline is doing, for the status panel on the
 Returns a hashref with C<run> (the phase file that C<deploy/run> writes into
 the state directory), C<github_check> (written by C<bin/fetch>),
 C<reviews_running> (each with C<kind>, C<review>, C<second>, C<merge>, C<impact> or
-C<platforms>, number, title, C<started_at> and, for reviews, C<eta>), C<waiting>
+C<platforms>, number, sha, title, C<started_at> and, for reviews, C<eta>), C<waiting>
 (revisions queued but not being reviewed), C<reviewed_once>, C<unmerged>, C<unrated>
 and C<untagged> (reviewed revisions that still need a second review, whose two
 reviews weren't merged, that have no impact rating, or no platform tags, not
@@ -50,26 +50,31 @@ sub pipeline_status ($config) {
     my $typical   = typical_review_seconds($state_dir);
     my @running   = ( $run->{state} eq "running" and ( $run->{phase} // "" ) eq "review" )         #
       ? running_reviews( $state_dir, $typical ) : ();
-    my %running = ( review => 0, second => 0, merge => 0, impact => 0, platforms => 0 );
-    $running{ $_->{kind} }++ for @running;
     my $capacity = review_capacity($config);
     return {
-        generated_at           => now_iso(),
-        schedule_minutes       => $config->{schedule_minutes},
-        run                    => $run,
-        github_check           => read_json( $state_dir->child("fetch.json") ),
-        reviews_running        => \@running,
-        waiting                => pending_reviews($config) - $running{review},
-        reviewed_once          => pending_second_reviews($config) - $running{second},
-        unmerged               => pending_merges($config) - $running{merge},
-        unrated                => pending_impacts($config) - $running{impact},
-        untagged               => pending_platforms($config) - $running{platforms},
+        generated_at     => now_iso(),
+        schedule_minutes => $config->{schedule_minutes},
+        run              => $run,
+        github_check     => read_json( $state_dir->child("fetch.json") ),
+        reviews_running  => \@running,
+        waiting          => unstarted( review    => \@running, pending_reviews($config) ),
+        reviewed_once    => unstarted( second    => \@running, pending_second_reviews($config) ),
+        unmerged         => unstarted( merge     => \@running, pending_merges($config) ),
+        unrated          => unstarted( impact    => \@running, pending_impacts($config) ),
+        untagged         => unstarted( platforms => \@running, pending_platforms($config) ),
         review_limit           => $config->{max_reviews_per_day},
         reviews_left           => $capacity->{left} + $capacity->{boost_left},
         next_review_slot_at    => $capacity->{next_slot_at},
         typical_review_seconds => $typical,
         last_review            => last_review($state_dir),
     };
+}
+
+# Looks for each pending revision among the running ones, because a revision whose
+# last attempt is running isn't pending anymore.
+sub unstarted ( $kind, $running, @pending ) {
+    my %is_running = map +( "$_->{number} $_->{sha}" => 1 ), grep $_->{kind} eq $kind, $running->@*;
+    return scalar grep !$is_running{"$_->{number} ${\ $_->{dir}->basename }"}, @pending;
 }
 
 sub typical_review_seconds ($state_dir) {
@@ -128,6 +133,7 @@ sub running_reviews ( $state_dir, $typical ) {
           {
             kind       => $kind,
             number     => $number,
+            sha        => $sha_dir->basename,
             title      => $pull->{title},
             started_at => $meta->{last_attempt_at},
             eta        => ( $typical and $kind eq "review" )
