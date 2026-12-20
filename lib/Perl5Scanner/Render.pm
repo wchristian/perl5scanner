@@ -405,8 +405,10 @@ my $script = <<~'END';
     function apply() {
         const boxes = [...document.querySelectorAll("button[data-cat]")];
         const shown = new Set(boxes.filter(b => b.getAttribute("aria-pressed") !== "true").map(b => b.dataset.cat));
-        for (const toggle of document.querySelectorAll("button[data-all]"))
-            toggle.setAttribute("aria-pressed", shown.size === boxes.length ? "true" : shown.size ? "mixed" : "false");
+        for (const toggle of document.querySelectorAll("button[data-all]")) {
+            const row = [...toggle.parentNode.querySelectorAll("button.hide-cat")], off = row.filter(isHidden).length;
+            toggle.setAttribute("aria-pressed", !off ? "true" : off === row.length ? "false" : "mixed");
+        }
         const openOnly = document.querySelector("#open-only")?.checked;
         const picked = id => [...(document.querySelector(id)?.selectedOptions ?? [])].map(option => option.value);
         const shownAuthors = picked("#show-authors"), hiddenAuthors = picked("#hide-authors");
@@ -467,7 +469,7 @@ my $script = <<~'END';
         const toggle = event.target.closest("button[data-all]");
         if (!toggle) return;
         const on = toggle.getAttribute("aria-pressed") !== "true";
-        for (const button of document.querySelectorAll("button[data-cat]"))
+        for (const button of toggle.parentNode.querySelectorAll("button.hide-cat"))
             button.setAttribute("aria-pressed", on ? "false" : "true");
         apply();
     });
@@ -772,10 +774,15 @@ sub finding_filters {
     return <<~"END";
     <div class="controls">
     <strong>Show findings:</strong>
-    <button type="button" data-all aria-pressed="true" title="turn all categories on or off">all</button>
+    ${\ all_categories_button() }
     $boxes
     </div>
     END
+}
+
+sub all_categories_button () {
+    return qq(<button type="button" data-all aria-pressed="true")
+      . qq( title="turn all categories on or off">all</button>);
 }
 
 sub category_button ( $attribute, $category ) {
@@ -808,6 +815,7 @@ sub report_filters (@reports) {
     </div>
     ${\ platform_filters(@reports) }<div class="controls">
     <strong>Pull requests with:</strong>
+    ${\ all_categories_button() }
     ${\ join "\n", map category_button( hide => $_ ), @category_order }
     <button type="button" id="to-bottom" hidden>jump to bottom</button>
     </div>

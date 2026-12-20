@@ -179,8 +179,9 @@ subtest "pages and the index" => sub {
     like $index_html, qr/<tr data-author="x" data-state="merged" /, "table rows name their author";
     like $index_html, qr/<tr [^>]*data-cats="stopper code contributor" /,
       "and the categories they have findings in";
-    like $index_html, qr{Pull requests with:</strong>\n<button [^>]*data-hide="stopper"},
-      "buttons hide pull requests by category";
+    like $index_html, qr{Pull\ requests\ with:</strong>\n<button\ [^>]*data-all[^>]*>all</button>\n
+      <button\ [^>]*data-hide="stopper"}x,
+      "buttons hide pull requests by category, after a toggle for all of them";
     like $index_html, qr{data-hide="contributor" aria-pressed="false">.*<table class="summary">}s,
       "they start off and sit above the table";
     like $index_html, qr/<details class="pr" id="pr2" data-author="y"/, "and so do cards";
