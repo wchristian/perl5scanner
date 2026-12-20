@@ -153,13 +153,17 @@ subtest "pages and the index" => sub {
     unlike $page, qr/id="open-only"/, "a report page has no open-only filter";
     like $page, qr{reviewed <time datetime="[^"]+">\d{4}-\d\d-\d\d \d\d:\d\d UTC</time>},
       "review times are machine-readable, with a readable fallback";
+    like $page, qr{<section class="pr" id="pr2" [^>]*>\n<h2>#2 },
+      "a report page shows its card open";
 
     my $index_html = $out->child("index.html")->slurp_utf8;
     like $index_html,
       qr/id="show-authors" multiple.*id="hide-authors" multiple.*id="open-only".*<table/s,
       "the author and open-only filters sit above the table";
-    like $index_html, qr/<table class="summary">.*Show findings:.*<section class="pr"/s,
+    like $index_html, qr/<table class="summary">.*Show findings:.*<details class="pr"/s,
       "the finding filters above the cards";
+    like $index_html, qr{<details class="pr" id="pr2" [^>]*>\n<summary><h2>#2 .*?</h2></summary>\n},
+      "the index folds its cards to their title line";
     like $index_html,
       qr{<select id="hide-authors" [^>]*>\n<option value="x">\@x, Name 1 \(1\)</option>},
       "the author filters list each author with name and count";
@@ -179,7 +183,7 @@ subtest "pages and the index" => sub {
       "buttons hide pull requests by category";
     like $index_html, qr{data-hide="contributor" aria-pressed="false">.*<table class="summary">}s,
       "they start off and sit above the table";
-    like $index_html, qr/<section class="pr" id="pr2" data-author="y"/, "and so do cards";
+    like $index_html, qr/<details class="pr" id="pr2" data-author="y"/, "and so do cards";
     like $index_html,
       qr{<tr data-author="y" data-state="open".*?<span class="state draft">draft</span>}s,
       "drafts are labelled as such, and still count as open for the filter";
@@ -216,7 +220,7 @@ qr{<strong>Cost</strong> .*The\s2 runs so far, .* come to about \$1, or\s\$0\.50
 qr{data-platforms="[^"]*"><td class="n github"[^>]*><a href="https://u/1">#1&nbsp;&#8599;</a>},
       "the first column links the pull request on GitHub";
     like $index_html, qr/written by Claude Opus 5\.5 from/, "the header names the model";
-    my ($cards) = $index_html =~ /(<section class="pr".*)/s;
+    my ($cards) = $index_html =~ /(<details class="pr".*)/s;
     unlike $cards, qr/UTC<\/time> with|claude-opus-5-5\)|Claude Code 9|\$0\.50/,
       "cards leave the model, its version and the cost to the header and index.json";
     unlike $index_html, qr/No LLM posts/;
@@ -414,7 +418,7 @@ qr{title="Only the VMS build\. perl5&#39;s CI doesn&#39;t build on&#10;VMS\."><s
     like $index_html, qr{<tr [^>]*data-platforms="all windows">},
       "rows carry their tags, at-risk platforms included";
     like $index_html, qr{<tr [^>]*data-platforms="">}, "or none";
-    like $index_html, qr{<section class="pr" id="pr7" [^>]*data-platforms="all windows">},
+    like $index_html, qr{<details class="pr" id="pr7" [^>]*data-platforms="all windows">},
       "and so do cards";
     like $index_html,
 qr{<p class="platform-line"><strong>Platforms</strong> <span class="plat all">all</span> <span class="plat risk">Windows\?</span> Everywhere\. A new test uses <code>fork</code>\.</p>},

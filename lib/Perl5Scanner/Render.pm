@@ -362,6 +362,10 @@ my $style = <<~'END';
     .zero { color: var(--muted); opacity: .5; }
     .pr { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; margin-bottom: 16px; }
     .pr h2 { font-size: 18px; margin: 0 0 4px; }
+    details.pr:not([open]) { padding-top: 8px; padding-bottom: 8px; margin-bottom: 6px; }
+    details.pr > summary { cursor: pointer; }
+    details.pr > summary h2 { display: inline; }
+    details.pr[open] > summary { margin-bottom: 4px; }
     .meta, .links { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
     .links a, .meta a { color: var(--fg); }
     .state { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 2px; white-space: nowrap; }
@@ -421,7 +425,7 @@ my $script = <<~'END';
                 || !!el.dataset.cats?.split(" ").some(cat => hiddenCats.includes(cat))
                 || (hiddenPlats.size > 0 && !el.dataset.platforms?.split(" ").some(tag => tag && !hiddenPlats.has(tag)));
         limitRows();
-        for (const card of document.querySelectorAll("section.pr")) {
+        for (const card of document.querySelectorAll(".pr")) {
             const note = card.querySelector(".all-hidden");
             if (note) note.hidden = card.querySelectorAll("li[data-cat]:not([hidden])").length > 0;
         }
@@ -852,7 +856,9 @@ sub size ($report) {
     return "+$report->{additions} / &minus;$report->{deletions}, $report->{changed_files} $files";
 }
 
-sub card ( $report, $report_link ) {
+# Folds the cards on the index to their title line, because the index holds one
+# for every pull request; the report pages show theirs open.
+sub card ( $report, $on_index ) {
     my $latest = $report->{revisions}[0];
     my $review = $latest->{review};
     my $state  = h( $report->{state} );
@@ -867,17 +873,25 @@ sub card ( $report, $report_link ) {
       ? qq(<p class="verdict">${\ inline_html( $review->{verdict} ) }</p>)
       : "";
     my $report_html =
-      $report_link ? qq(<a href="pr/$report->{number}.html">report page</a> &middot; ) : "";
+      $on_index ? qq(<a href="pr/$report->{number}.html">report page</a> &middot; ) : "";
+    my $attributes =
+        qq(class="pr" id="pr$report->{number}" data-author="$author" data-state="$state")
+      . qq( data-platforms="${\ platforms_attribute( $latest->{platforms} ) }");
+    my $heading =
+      qq(<h2>#$report->{number} ${\ h( $report->{title} ) }${\ state_badge($report) }</h2>);
+    my ( $start, $end ) =
+      $on_index
+      ? ( qq(<details $attributes>\n<summary>$heading</summary>), "</details>" )
+      : ( qq(<section $attributes>\n$heading), "</section>" );
     return <<~"END";
-    <section class="pr" id="pr$report->{number}" data-author="$author" data-state="$state" data-platforms="${\ platforms_attribute( $latest->{platforms} ) }">
-    <h2>#$report->{number} ${\ h( $report->{title} ) }${\ state_badge($report) }</h2>
+    $start
     <div class="meta">$meta</div>
     <div class="links">${report_html}<a href="${\ h( $report->{url} ) }">pull request on GitHub &#8599;</a>
     &middot; reviewed ${\ display_time( $latest->{reviewed_at} ) }$blead$without</div>
     <p class="what">${\ inline_html( $review->{summary} ) }</p>
     $verdict
     ${\ impact_html( $latest->{impact} ) }${\ platforms_html( $latest->{platforms} ) }${\ findings_html( $latest ) }
-    </section>
+    $end
     END
 }
 
