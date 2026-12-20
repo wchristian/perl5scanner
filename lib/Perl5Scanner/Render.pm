@@ -377,8 +377,8 @@ my $style = <<~'END';
     .intro .sev { margin-right: 0; }
     main .intro.banner p { margin: 0 0 10px; break-inside: avoid; }
     .intro.banner strong { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-    .legend-grid { display: grid; grid-template-columns: repeat(3, auto); justify-content: start; justify-items: start; gap: 4px 8px; }
-    .legend-grid .tag { margin: 0; white-space: nowrap; padding: 1px 8px; border-radius: 999px; color: var(--card); background: var(--cat); }
+    .legend-tags { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+    .legend-tags .tag { margin: 0; white-space: nowrap; padding: 1px 8px; border-radius: 999px; color: var(--card); background: var(--cat); }
     .clean { color: var(--muted); font-style: italic; margin: 6px 0 0; }
     footer { color: var(--muted); font-size: 13px; margin-top: 32px; }
     @media (max-width: 1100px) { .table-wrap { overflow-x: auto; } }
@@ -720,7 +720,7 @@ sub intro ( $config, $root, $cost, @revisions ) {
     and again after each push that changes its diff. At most $config->{max_reviews_per_day} pushes
     get a review in any 24 hours, so new ones may wait a while. Christian Walde (Mithaldu) pays for them
     through a Claude subscription.</p>
-    ${\ cost_html($cost) }<p><strong>Categories</strong> <span class="legend-grid">$legend</span></p>
+    ${\ cost_html($cost) }<p><strong>Categories</strong> <span class="legend-tags">$legend</span></p>
     <p><strong>Severity</strong> <span class="sev high">high</span> <span class="sev med">med</span>
     <span class="sev low">low</span><br>How much the LLM thinks a finding matters.</p>
     <p><strong>Score</strong> The work left before merging, estimated from the findings and the size of
