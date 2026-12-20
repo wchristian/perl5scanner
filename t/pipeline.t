@@ -148,6 +148,21 @@ subtest "a running platform tagging" => sub {
     $state->child(qw( reviews 9 zzz platforms.json ))->remove;
 };
 
+subtest "a running last attempt leaves the number of other waiting ones as it is" => sub {
+    my $meta_file = $state->child(qw( reviews 2 bbb meta.json ));
+    my $meta      = read_json($meta_file);
+    write_json( $meta_file, { $meta->%*, attempts => 2 } );
+    write_json( $state->child(qw( reviews 9 zzz impact.json )),
+        { status => "running", last_attempt_at => "2026-12-10T13:01:00Z", attempts => 2 } );
+    my $status = pipeline_status($config);
+    my $todo   = todo "a running last attempt is subtracted, though it doesn't count as waiting";
+    is $status->{waiting}, 2;
+    is $status->{unrated}, 2;
+    undef $todo;
+    write_json( $meta_file, $meta );
+    $state->child(qw( reviews 9 zzz impact.json ))->remove;
+};
+
 subtest "a stale running marker outside the review step is not shown" => sub {
     write_json( $state->child("pipeline-phase.json"),
         { state => "idle", result => "failed", run_started_at => "2026-12-10T12:59:00Z" } );
