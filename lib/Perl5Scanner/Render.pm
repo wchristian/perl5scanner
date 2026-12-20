@@ -13,7 +13,7 @@ use Text::Wrap ();
 use Perl5Scanner::Expiry qw( expiry_items expiry_warnings );
 use Perl5Scanner::Files qw( read_json write_json now_iso );
 use Perl5Scanner::Review '%categories';
-use Perl5Scanner::Review::Filter 'filtered_review';
+use Perl5Scanner::Review::Merge 'shown_review';
 use Perl5Scanner::Review::Platforms '@platform_tags';
 
 our @EXPORT_OK = qw( markdown_html count_findings collect_reports render_all );
@@ -107,8 +107,7 @@ sub count_findings ($review) {
 Returns one hashref per reviewed pull request, newest pull request first: its
 C<prs.json> data, size and author name from its queue entry, and C<revisions>,
 newest first, each with sha, status, timestamps, model, cost, blead commit,
-review and counts, both without the findings that
-L<the filter|Perl5Scanner::Review::Filter> dropped. The newest revision of an
+review (see L<Perl5Scanner::Review::Merge/shown_review>) and counts. The newest revision of an
 open pull request that GitHub reports as conflicting gets a show stopper
 finding that says so.
 
@@ -158,8 +157,7 @@ sub add_conflict_finding ($revision) {
 
 sub revision ($dir) {
     my $meta   = read_json( $dir->child("meta.json"), {} );
-    my $review = filtered_review( read_json( $dir->child("review.json") ),
-        read_json( $dir->child("filter.json"), {} ) );
+    my $review = shown_review($dir);
     return {
         sha         => $dir->basename,
         status      => $meta->{status}      // "reviewed",
@@ -193,7 +191,7 @@ sub render_all ($config) {
     return @reports;
 }
 
-my @run_records = qw( meta.json filter.json impact.json platforms.json );
+my @run_records = qw( meta.json second.json merge.json filter.json impact.json platforms.json );
 
 # Adds up the API-price cost that Claude Code reports for each run. A record
 # keeps only its last attempt's cost, so retried runs count once.
@@ -538,7 +536,7 @@ my $script = <<~'END';
             return element;
         };
         const inTime = date => hinted(`in ${span(date - Date.now())}`, fullTime(date));
-        const kinds = { review: "Reviewing", filter: "Filtering", impact: "Rating impact", platforms: "Tagging" };
+        const kinds = { review: "Reviewing", second: "Second review", merge: "Merging", impact: "Rating impact", platforms: "Tagging" };
         const show = () => {
             if (!status) return;
             const run = status.run, check = status.github_check, typical = status.typical_review_seconds * 1000;
@@ -563,10 +561,12 @@ my $script = <<~'END';
                     : `about ${span(eta - Date.now())} left`));
             }
             if (status.waiting) items.push(item("Queue", `${status.waiting} waiting`, queueDetail()));
-            if (status.unfiltered)
-                items.push(item("Filter", `${status.unfiltered} to filter`, "after the reviews"));
+            if (status.reviewed_once)
+                items.push(item("Second review", `${status.reviewed_once} to do`, "after the first ones"));
+            if (status.unmerged)
+                items.push(item("Merge", `${status.unmerged} to merge`, "after the second review"));
             if (status.unrated)
-                items.push(item("Impact", `${status.unrated} to rate`, "after the filter"));
+                items.push(item("Impact", `${status.unrated} to rate`, "after the merge"));
             if (status.untagged)
                 items.push(item("Platforms", `${status.untagged} to tag`, "after the impact"));
             if (status.last_review)
@@ -711,13 +711,14 @@ sub intro ( $config, $root, $cost, @revisions ) {
     <p>These reports are written by ${\ h( $writers || "an LLM" ) } from each pull request's description, commits,
     discussion and diff, with read access to a checkout of blead. They may be wrong, and nothing in them is
     a requirement of the Perl project: use them or ignore them as you see fit.</p>
-    <p><strong>Prompt</strong> Every review is written from the same prompt. A second one leaves out findings
-    that ask for nothing, a third one rates the impact, and a fourth one tags the platforms. They are shown
-    in full, together with what Claude Code is allowed to read, on the
-    <a href="${root}prompt.html">prompt page</a>.</p>
+    <p><strong>Prompt</strong> Every push is reviewed twice from the same prompt. A second prompt checks the
+    findings of both reviews and merges them into one, a third one rates the impact, and a fourth one tags
+    the platforms. A new report shows the first review until the merged one is ready, and older ones, up to
+    2026-12-20, come from a single review. The prompts are shown in full, together with what Claude Code
+    is allowed to read, on the <a href="${root}prompt.html">prompt page</a>.</p>
     <p><strong>Coverage</strong> Every open pull request is reviewed, drafts included, newest first,
-    and again after each push that changes its diff. At most $config->{max_reviews_per_day} reviews
-    start in any 24 hours, so new ones may wait a while. Christian Walde (Mithaldu) pays for them
+    and again after each push that changes its diff. At most $config->{max_reviews_per_day} pushes
+    get a review in any 24 hours, so new ones may wait a while. Christian Walde (Mithaldu) pays for them
     through a Claude subscription.</p>
     ${\ cost_html($cost) }<p><strong>Categories</strong> <span class="legend-grid">$legend</span></p>
     <p><strong>Severity</strong> <span class="sev high">high</span> <span class="sev med">med</span>
@@ -980,7 +981,7 @@ sub report_page ( $config, $cost, $report ) {
 
 sub index_page ( $config, $cost, @reports ) {
     my $rows = join "", map table_row($_),
-      sort { ( $b->{created_at} // "" ) cmp( $a->{created_at} // "" ) } @reports;
+      sort { ( $b->{created_at} // "" ) cmp ( $a->{created_at} // "" ) } @reports;
     my $cards = join "", map card( $_, 1 ), @reports;
     my $heads = join "", map column_head($_), @category_order;
     my $score_title =
@@ -1048,7 +1049,7 @@ sub platform_specific ($report)    #
 
 sub prompt_page ($config) {
     my $prompt    = markdown_html( path( $config->{prompt} )->slurp_utf8 );
-    my $filter    = markdown_html( path( $config->{filter_prompt} )->slurp_utf8 );
+    my $merge     = markdown_html( path( $config->{merge_prompt} )->slurp_utf8 );
     my $impact    = markdown_html( path( $config->{impact_prompt} )->slurp_utf8 );
     my $platforms = markdown_html( path( $config->{platform_prompt} )->slurp_utf8 );
     my $settings  = h( path( $config->{claude_settings} )->slurp_utf8 );
@@ -1057,8 +1058,8 @@ sub prompt_page ($config) {
     return page( "The Prompt Behind the Perl5 PR Reviews", <<~"END" );
     <p class="sub"><a href="index.html">&larr; all reports</a></p>
     <h1>The Prompt Behind the Reviews</h1>
-    <p>Every review is written from this prompt. <a href="$code/commits/main/prompt.md">Its history</a> is on
-    GitHub.</p>
+    <p>Every pull request is reviewed twice from this prompt, and then the two reviews are merged.
+    <a href="$code/commits/main/prompt.md">Its history</a> is on GitHub.</p>
     <div class="prompt-layout">
     <div class="prompt-text">
     $prompt
@@ -1081,28 +1082,30 @@ sub prompt_page ($config) {
     <pre><code>$settings</code></pre>
     </aside>
     </div>
-    <h2>The Filter</h2>
-    <p>After the review, Claude Code runs a second time, with the same settings and command but this
-    prompt, and decides which findings of severity <code>low</code> ask for nothing.
-    <code>{{report}}</code> is replaced by the review, with its findings numbered. The pages show the review
-    without the dropped findings, and with the new verdict if any were dropped.
-    <a href="$code/commits/main/filter-prompt.md">Its history</a> is on GitHub.</p>
+    <h2>The Merge</h2>
+    <p>Two reviews of the same pull request find partly different problems. So Claude Code reviews each one
+    a second time, in a directory of its own, where it can't see the first review. It then runs a third
+    time with this prompt, the same settings and a schema that fits the prompt, checks the findings of both
+    reviews and merges them into one review. <code>{{reports}}</code> is replaced by both lists of
+    findings, labelled A1, A2, B1 and so on. The pages show the merged review without the findings that
+    were refuted or ask for nothing. Older reports, up to 2026-12-20, come from a single review, without
+    its findings of severity <code>low</code> that asked for nothing.
+    <a href="$code/commits/main/merge-prompt.md">Its history</a> is on GitHub.</p>
     <div class="prompt-text">
-    $filter
+    $merge
     </div>
     <h2>The Impact Rating</h2>
-    <p>At the end, Claude Code runs a third time in the directory of the review, with the same settings
-    and command but this prompt, and rates how much Perl users would care about the pull request.
+    <p>Next, Claude Code runs a fourth time, with the same settings but this prompt, and rates how much Perl
+    users would care about the pull request.
     <a href="$code/commits/main/impact-prompt.md">Its history</a> is on GitHub.</p>
     <div class="prompt-text">
     $impact
     </div>
     <h2>The Platform Tags</h2>
-    <p>Last, Claude Code runs a fourth time in the directory of the review, with the same settings and
-    command but this prompt, and tags the platforms that the change is limited to and those it might
-    break. Which platforms perl5's CI builds on doesn't come from Claude: it is fixed in the code
-    that renders the pages. <a href="$code/commits/main/platform-prompt.md">Its history</a> is on
-    GitHub.</p>
+    <p>Last, Claude Code runs a fifth time, with the same settings but this prompt, and tags the platforms
+    that the change is limited to and those it might break. Which platforms perl5's CI builds on doesn't
+    come from Claude: it is fixed in the code that renders the pages.
+    <a href="$code/commits/main/platform-prompt.md">Its history</a> is on GitHub.</p>
     <div class="prompt-text">
     $platforms
     </div>

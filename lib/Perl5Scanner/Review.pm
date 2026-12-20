@@ -32,7 +32,8 @@ F<bin/git-mcp> (see L<Perl5Scanner::Review::GitTool>). Claude Code makes sure
 that its answer fits a JSON schema; L</parse_review> checks it again, and it
 becomes C<review.json>. C<meta.json>
 records attempts, status, cost, permission denials and the blead commit, and
-C<claude.json> the raw output.
+C<claude.json> the raw output. C<review_twice> in C<meta.json> asks for a second
+review (see L<Perl5Scanner::Review::Second>).
 
 =cut
 
@@ -164,6 +165,7 @@ sub review_entry ( $config, $pending, %options ) {
     $meta->{blead_sha}           = $checkout{blead_sha};
     $meta->{claude_code_version} = claude_code_version();
     $meta->{status}              = "running";
+    $meta->{review_twice}        = 1;
     write_json( $dir->child("meta.json"), $meta );
     $dir->child("pr.md")->spew_utf8( pr_markdown($pull) );
     $queue_dir->child("pr.diff")->copy( $dir->child("pr.diff") );

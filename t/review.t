@@ -136,6 +136,7 @@ subtest "a review runs Claude Code in a directory with only the pull request's f
     is [ $meta->@{qw( model_id claude_code_version )} ], [ "claude-opus-5-5", "9.9.9" ],
       "the model that wrote most of the output, and the Claude Code version";
     is $meta->{permission_denials}, [ { tool_name => "Bash" } ];
+    is $meta->{review_twice}, 1, "it asks for a second review";
     my $review_dir = $dir->child(qw( reviews 3 head3 ));
     is read_json( $review_dir->child("review.json") ),
       {
@@ -236,7 +237,8 @@ subtest "too large diffs get a note instead of a review" => sub {
     my $config = state_with_queue( $dir, 3 );
     my $pr     = $dir->child(qw( queue 3 head3 pr.json ));
     write_json( $pr, { read_json($pr)->%*, too_large => 1, diff_bytes => 999 } );
-    is review_entry( $config, pending_reviews($config) )->{status}, "too_large";
+    my $meta = review_entry( $config, pending_reviews($config) );
+    is [ $meta->@{qw( status review_twice )} ], [ "too_large", undef ], "and no second one either";
     like read_json( $dir->child(qw( reviews 3 head3 review.json )) )->{summary}, qr/999 bytes/;
 };
 

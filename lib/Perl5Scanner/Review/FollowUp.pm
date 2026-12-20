@@ -62,7 +62,8 @@ sub needs_follow_up ( $config, $dir, $name, $done_status ) {
 
 Makes one attempt and returns the record. C<parse> gets Claude's decoded answer
 and returns the fields to add to the record, or undef and an error message. A
-successful record also gets the time, here as C<rated_at>.
+successful record also gets the time, here as C<rated_at>. With C<run_dir>, Claude
+runs in that directory instead of the review's.
 
 =cut
 
@@ -74,7 +75,7 @@ sub run_follow_up ( $config, $dir, %run ) {
     write_json( $file, $record );
     my $output = $dir->child("$run{name}-claude.json");
     my $exit   = run_in_dir(
-        $dir, $output, "timeout", $config->{review_timeout}, "claude", "-p",
+        $run{run_dir} // $dir, $output, "timeout", $config->{review_timeout}, "claude", "-p",
         encode_utf8( $run{prompt} ),
         "--model"         => $config->{model},
         "--output-format" => "json",

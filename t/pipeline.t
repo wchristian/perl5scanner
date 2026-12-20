@@ -93,20 +93,33 @@ subtest "a run in its review step" => sub {
     is $status->{github_check}{queued}, 2;
     is $status->{unrated},              3, "reviewed revisions without an impact rating";
     is $status->{untagged},             3, "or without platform tags";
-    is $status->{unfiltered},           0, "reviews without low findings need no filter";
+    is $status->{reviewed_once},        0, "older reviews get no second one";
+    is $status->{unmerged},             0, "and no merge";
 };
 
-subtest "a running filter" => sub {
+subtest "a running second review" => sub {
     my $dir = $state->child(qw( reviews 9 zzz ));
-    write_json( $dir->child("review.json"), { findings => [ { severity => "low" } ] } );
-    is pipeline_status($config)->{unfiltered}, 1;
-    write_json( $dir->child("filter.json"),
+    write_json( $dir->child("meta.json"), { status => "reviewed", review_twice => 1 } );
+    is pipeline_status($config)->{reviewed_once}, 1;
+    write_json( $dir->child("second.json"),
         { status => "running", last_attempt_at => "2026-12-10T13:01:00Z", attempts => 1 } );
     my $status = pipeline_status($config);
-    is [ $status->{reviews_running}[1]->@{qw( kind number eta )} ], [ "filter", 9, undef ];
-    is $status->{waiting},    2, "doesn't count as a waiting review";
-    is $status->{unfiltered}, 0, "and no longer as one to filter";
-    $dir->child("filter.json")->remove;
+    is [ $status->{reviews_running}[1]->@{qw( kind number eta )} ], [ "second", 9, undef ];
+    is $status->{waiting},       2, "doesn't count as a waiting review";
+    is $status->{reviewed_once}, 0, "and no longer as one to review again";
+};
+
+subtest "a running merge" => sub {
+    my $dir = $state->child(qw( reviews 9 zzz ));
+    write_json( $dir->child("second.json"), { status => "reviewed", attempts => 1 } );
+    is pipeline_status($config)->{unmerged}, 1;
+    write_json( $dir->child("merge.json"),
+        { status => "running", last_attempt_at => "2026-12-10T13:02:00Z", attempts => 1 } );
+    my $status = pipeline_status($config);
+    is [ $status->{reviews_running}[1]->@{qw( kind number eta )} ], [ "merge", 9, undef ];
+    is $status->{unmerged}, 0, "doesn't count as one to merge";
+    $dir->child("merge.json")->remove;
+    $dir->child("second.json")->remove;
 };
 
 subtest "a running impact rating" => sub {

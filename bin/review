@@ -6,7 +6,8 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use Perl5Scanner 'config_from_env';
 use Perl5Scanner::Review qw( pending_reviews review_capacity review_entry );
-use Perl5Scanner::Review::Filter qw( pending_filters filter_findings );
+use Perl5Scanner::Review::Second qw( pending_second_reviews review_again );
+use Perl5Scanner::Review::Merge qw( pending_merges merge_reviews );
 use Perl5Scanner::Review::Impact qw( pending_impacts assess_impact );
 use Perl5Scanner::Review::Platforms qw( pending_platforms tag_platforms );
 
@@ -24,15 +25,24 @@ file this user can read; otherwise Claude Code's own login is used.
 
 Reviews one revision, the one with the highest pull request number, and prints
 a line about it. If there is nothing to review, or C<max_reviews_per_day>
-reviews started in the last 24 hours and no C<review_boost> is left, it filters
-the findings of the newest review that wasn't filtered yet instead (see
-L<Perl5Scanner::Review::Filter>), and if there is none, rates the impact of the
-newest reviewed revision that has no rating yet (see
-L<Perl5Scanner::Review::Impact>), and if there is none, tags the platforms of the
-newest reviewed revision that has no platform tags yet (see
-L<Perl5Scanner::Review::Platforms>). Exits with status 2 if there was nothing to do
-at all, so that C<deploy/run> can fetch again after each run and always pick the
-newest pull request next.
+reviews started in the last 24 hours and no C<review_boost> is left, it takes the
+first of these steps that has something to do, for the newest pull request that
+needs it:
+
+=over
+
+=item * merge the two reviews of a revision (see L<Perl5Scanner::Review::Merge>)
+
+=item * review a revision a second time (see L<Perl5Scanner::Review::Second>)
+
+=item * rate the impact of a reviewed revision (see L<Perl5Scanner::Review::Impact>)
+
+=item * tag the platforms of a reviewed revision (see L<Perl5Scanner::Review::Platforms>)
+
+=back
+
+Exits with status 2 if there was nothing to do at all, so that C<deploy/run> can
+fetch again after each run and always pick the newest pull request next.
 
 =cut
 
@@ -52,12 +62,19 @@ if ($pending) {
     print "  permission denied: $_->{tool_name}\n" for $meta->{permission_denials}->@*;
     exit;
 }
-my ($unfiltered) = pending_filters($config);
-if ($unfiltered) {
-    my $filter = filter_findings( $config, $unfiltered );
-    printf "filtered #%s %s: %s%s\n", $unfiltered->{number}, $unfiltered->{dir}->basename,
-      $filter->{dropped} ? $filter->{dropped}->@* . " dropped" : $filter->{status},
-      cost( $filter->{cost_usd} );
+my ($unmerged) = pending_merges($config);
+if ($unmerged) {
+    my $merged = merge_reviews( $config, $unmerged );
+    printf "merged the reviews of #%s %s: %s%s\n", $unmerged->{number}, $unmerged->{dir}->basename,
+      $merged->{findings} ? $merged->{findings}->@* . " findings" : $merged->{status},
+      cost( $merged->{cost_usd} );
+    exit;
+}
+my ($reviewed_once) = pending_second_reviews($config);
+if ($reviewed_once) {
+    my $second = review_again( $config, $reviewed_once );
+    printf "reviewed #%s %s a second time: %s%s\n", $reviewed_once->{number},
+      $reviewed_once->{dir}->basename, $second->{status}, cost( $second->{cost_usd} );
     exit;
 }
 my ($unrated) = pending_impacts($config);

@@ -118,11 +118,11 @@ subtest "pages and the index" => sub {
     like $prompt_page, qr/<p>You are reviewing a pull request to perl5/,
       "the prompt page shows the prompt as rendered Markdown";
     like $prompt_page, qr/&quot;Read\(\.\/pr\.md\)&quot;/, "and the permissions, escaped";
-    like $prompt_page, qr/<h2>The Filter<\/h2>.*<p>You are editing a review/s, "the filter prompt";
+    like $prompt_page, qr/<h2>The Merge<\/h2>.*<p>Two reviewers independently/s, "the merge prompt";
     like $prompt_page, qr/<h2>The Impact Rating<\/h2>.*<p>You are rating a pull request/s,
       "and the impact prompt";
     is [ $prompt_page =~ m{<a href="[^"]+/commits/main/([\w-]+\.md)">}g ],
-      [qw( prompt.md filter-prompt.md impact-prompt.md platform-prompt.md )],
+      [qw( prompt.md merge-prompt.md impact-prompt.md platform-prompt.md )],
       "each with a link to its history";
     like $prompt_page, qr/<h2>The Platform Tags<\/h2>.*<p>You are tagging a pull request/s,
       "the platform prompt comes last";
@@ -260,7 +260,29 @@ qr{<p class="verdict">Needs work\.</p>\n<p class="impact"><strong>Impact 8/10, a
     is scalar( () = $page =~ m{<script>}g ), 1, "a report page has only its own script";
 };
 
-subtest "findings that the filter dropped are left out everywhere" => sub {
+subtest "the merged review replaces the first one everywhere" => sub {
+    my $dir = tempdir;
+    my $out = tempdir;
+    add_review( $dir, 3, "ddd", "2026-12-21T00:00:00Z", $review );
+    write_json(
+        $dir->child(qw( reviews 3 ddd merge.json )),
+        {
+            summary  => "Merged summary.",
+            verdict  => "Fix the build first.",
+            findings => [ finding( code => high => "Merged finding." ) ],
+        }
+    );
+    my $config_file = $dir->child("config.json");
+    write_json( $config_file, { state_dir => "$dir", out_dir => "$out", repo_files() } );
+    render_all( load_config($config_file) );
+    my $row = read_json( $out->child("index.json") )->[0];
+    is [ $row->@{qw( summary verdict )} ], [ "Merged summary.", "Fix the build first." ];
+    is $row->{counts}{code}, 1, "in the counts";
+    my $page = $out->child(qw( pr 3.html ))->slurp_utf8;
+    is [ $page =~ /<\/span>(One|Two|Merged finding)\./g ], ["Merged finding"], "and on the page";
+};
+
+subtest "findings that the filter dropped from an older review are left out everywhere" => sub {
     my $dir = tempdir;
     my $out = tempdir;
     add_review( $dir, 3, "ddd", "2026-12-01T00:00:00Z", $review );
@@ -445,7 +467,7 @@ sub repo_files () {
     return (
         prompt          => "$FindBin::Bin/../prompt.md",
         claude_settings => "$FindBin::Bin/../deploy/claude-settings.json",
-        filter_prompt   => "$FindBin::Bin/../filter-prompt.md",
+        merge_prompt    => "$FindBin::Bin/../merge-prompt.md",
         impact_prompt   => "$FindBin::Bin/../impact-prompt.md",
         platform_prompt => "$FindBin::Bin/../platform-prompt.md",
     );
