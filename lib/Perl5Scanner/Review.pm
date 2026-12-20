@@ -11,7 +11,7 @@ use POSIX ();
 use Perl5Scanner::Files qw( read_json write_json now_iso iso_time iso_epoch );
 
 our @EXPORT_OK = qw( pending_reviews review_capacity review_entry pr_markdown parse_review
-  fill_prompt run_in_dir main_model %categories );
+  fill_prompt checkout_values review_schema run_in_dir main_model %categories %finding_fields );
 
 =head1 NAME
 
@@ -46,27 +46,11 @@ our %categories = (
 );
 my %severities = map +( $_ => 1 ), qw( high med low );
 
-my %finding_fields = (
+our %finding_fields = (
     category => { type => "string", enum => [ sort keys %categories ] },
     severity => { type => "string", enum => [ sort keys %severities ] },
     checked  => { type => "boolean" },
     text     => { type => "string" },
-);
-my %answer_schema = (
-    type       => "object",
-    required   => [qw( summary verdict findings )],
-    properties => {
-        summary  => { type => "string" },
-        verdict  => { type => "string" },
-        findings => {
-            type  => "array",
-            items => {
-                type       => "object",
-                required   => [ sort keys %finding_fields ],
-                properties => \%finding_fields,
-            },
-        },
-    },
 );
 
 =head2 pending_reviews
@@ -176,8 +160,8 @@ sub review_entry ( $config, $pending, %options ) {
         return $meta;
     }
 
-    my $blead = read_json( path( $config->{state_dir} )->child("blead.json"), {} );
-    $meta->{blead_sha}           = $blead->{sha};
+    my %checkout = checkout_values($config);
+    $meta->{blead_sha}           = $checkout{blead_sha};
     $meta->{claude_code_version} = claude_code_version();
     $meta->{status}              = "running";
     write_json( $dir->child("meta.json"), $meta );
@@ -191,16 +175,12 @@ sub review_entry ( $config, $pending, %options ) {
         "timeout",
         $config->{review_timeout},
         "claude", "-p",
-        fill_prompt(
-            $config->{prompt},
-            checkout_dir => $config->{checkout_dir},
-            blead_sha    => $blead->{sha} // "unknown"
-        ),
+        fill_prompt( $config->{prompt}, %checkout ),
         "--model"         => $config->{model},
         "--output-format" => "json",
         "--settings"      => $config->{claude_settings},
         "--mcp-config"    => $config->{claude_mcp_config},
-        "--json-schema"   => encode_json( \%answer_schema ),
+        "--json-schema"   => encode_json( review_schema() ),
         "--strict-mcp-config",
     );
     record_result( $dir, $meta, $exit, $output );
@@ -221,8 +201,58 @@ sub too_large_review ( $config, $pull ) {
     };
 }
 
+=head2 checkout_values
+
+    my %values = checkout_values($config);
+
+Returns what the prompts say about the blead checkout, C<checkout_dir> and
+C<blead_sha>, for L</fill_prompt>.
+
+=cut
+
+sub checkout_values ($config) {
+    my $blead = read_json( path( $config->{state_dir} )->child("blead.json"), {} );
+    return ( checkout_dir => $config->{checkout_dir}, blead_sha => $blead->{sha} );
+}
+
+=head2 fill_prompt
+
+    my $prompt = fill_prompt( $config->{prompt}, checkout_values($config) );
+
+Returns the text of a prompt file with the values in place of its C<{{name}}>
+placeholders, or C<unknown> where there is none.
+
+=cut
+
 sub fill_prompt ( $file, %values )    #
-{ path($file)->slurp_utf8 =~ s/\{\{(\w+)\}\}/$values{$1} \/\/ ""/ger }
+{ path($file)->slurp_utf8 =~ s/\{\{(\w+)\}\}/$values{$1} \/\/ "unknown"/ger }
+
+=head2 review_schema
+
+    my $schema = review_schema(%entry_fields);
+
+Returns the JSON schema of a review: C<summary>, C<verdict> and a list of
+C<findings> with the given fields, by default those in C<%finding_fields>.
+
+=cut
+
+sub review_schema (%fields) {
+    %fields = %finding_fields if not %fields;
+    my %finding = (
+        type       => "object",
+        required   => [ sort keys %fields ],
+        properties => \%fields,
+    );
+    return {
+        type       => "object",
+        required   => [qw( summary verdict findings )],
+        properties => {
+            summary  => { type => "string" },
+            verdict  => { type => "string" },
+            findings => { type => "array", items => \%finding },
+        },
+    };
+}
 
 sub record_result ( $dir, $meta, $exit, $output ) {
     my $result = {};
