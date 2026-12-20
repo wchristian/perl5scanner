@@ -2,13 +2,11 @@
 use strictures 2;
 use experimental qw( signatures postderef );
 
-use Fcntl qw( F_SETFD );
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use POSIX ();
 use Path::Tiny 'path';
 use Perl5Scanner::Files qw( write_json now_iso );
-use Perl5Scanner::Host qw( lock_pipeline mount_once run_command );
+use Perl5Scanner::Host qw( lock_pipeline mount_once run_command run_in_chroot );
 
 =head1 NAME
 
@@ -93,42 +91,8 @@ sub step ( $user, $program, %options ) {
     return;
 }
 
-sub run_step ( $user, $program, %options ) {
-    my ( $uid, $home ) = ( $uid{$user}, home_of( $uid{$user} ) );
-    my @command = (
-        "chroot",         "--userspec=$uid:$uid", "$root", "/usr/bin/env", "-i",    #
-        "HOME=$home",     "PATH=$home/.local/bin:/usr/bin:/bin",                    #
-        "LC_ALL=C.UTF-8", "DISABLE_AUTOUPDATER=1", $program
-    );
-    my $pid = fork // die "can't fork for $program: $!\n";
-    exec_with_token( $options{token_on_fd3}, @command ) if not $pid;
-    waitpid $pid, 0;
-    return $?;
-}
-
-sub home_of ($uid) {
-    my $entry = `chroot '$root' getent passwd $uid`;
-    die "no user $uid in the chroot\n" if not $entry;
-    return ( split /:/, $entry )[5];
-}
-
-# The Claude Code token reaches bin/review as file descriptor 3, so that it never
-# shows up in a command line or in a file that the reviewing user can read.
-sub exec_with_token ( $token_file, @command ) {
-    if ($token_file) {
-        POSIX::_exit(126) unless    #
-          open my $token, "<", $token_file;
-        POSIX::_exit(126) unless    #
-          defined POSIX::dup2( fileno $token, 3 );
-        # Perl marks descriptors above 2 close-on-exec, and dup2 keeps that mark
-        # when the token already landed on 3.
-        open my $fd3, "<&=", 3;
-        fcntl $fd3, F_SETFD, 0;
-    }
-    # The braces tell Perl that falling through after a failed exec is intended.
-    { exec @command }
-    POSIX::_exit(127);
-}
+sub run_step ( $user, $program, %options )    #
+{ run_in_chroot( $root, $uid{$user}, $program, %options ) }
 
 sub run_steps () {
     while (1) {
