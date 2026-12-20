@@ -315,6 +315,7 @@ my $style = <<~'END';
     .controls button[aria-pressed="mixed"] { background: var(--muted); border-color: var(--muted); color: var(--bg); }
     .controls button.hide-cat { border-color: var(--cat); background: var(--cat); color: var(--card); }
     .controls button.hide-cat[aria-pressed="true"] { background: var(--card); color: var(--cat); }
+    .controls button.hide-cat.none { --cat: var(--fg); }
     table.summary { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); margin-bottom: 28px; font-size: 15px; font-variant-numeric: tabular-nums; }
     table.summary th, table.summary td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
     table.summary th { font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; }
@@ -412,7 +413,9 @@ my $script = <<~'END';
         const openOnly = document.querySelector("#open-only")?.checked;
         const picked = id => [...(document.querySelector(id)?.selectedOptions ?? [])].map(option => option.value);
         const shownAuthors = picked("#show-authors"), hiddenAuthors = picked("#hide-authors");
-        const hiddenCats = [...document.querySelectorAll("button[data-hide][aria-pressed=true]")].map(b => b.dataset.hide);
+        // A pull request shows while at least one of its categories is on, like
+        // with the platform tags; one without findings has the category "none".
+        const hiddenCats = new Set([...document.querySelectorAll("button[data-hide][aria-pressed=true]")].map(b => b.dataset.hide));
         const hiddenPlats = new Set(platformButtons().filter(isHidden).map(b => b.dataset.plat));
         for (const toggle of document.querySelectorAll("button[data-plat-all], button[data-plat-group]")) {
             const members = platformButtons(toggle.dataset.platGroup), off = members.filter(isHidden).length;
@@ -424,7 +427,7 @@ my $script = <<~'END';
             el.hidden = (openOnly && el.dataset.state !== "open")
                 || (shownAuthors.length > 0 && !shownAuthors.includes(el.dataset.author))
                 || hiddenAuthors.includes(el.dataset.author)
-                || !!el.dataset.cats?.split(" ").some(cat => hiddenCats.includes(cat))
+                || (hiddenCats.size > 0 && el.dataset.cats !== undefined && !el.dataset.cats.split(" ").some(cat => !hiddenCats.has(cat)))
                 || (hiddenPlats.size > 0 && !el.dataset.platforms?.split(" ").some(tag => tag && !hiddenPlats.has(tag)));
         limitRows();
         for (const card of document.querySelectorAll(".pr")) {
@@ -816,6 +819,7 @@ sub report_filters (@reports) {
     ${\ platform_filters(@reports) }<div class="controls">
     <strong>Pull requests with:</strong>
     ${\ all_categories_button() }
+    <button type="button" class="hide-cat none" data-hide="none" aria-pressed="false">no findings</button>
     ${\ join "\n", map category_button( hide => $_ ), @category_order }
     <button type="button" id="to-bottom" hidden>jump to bottom</button>
     </div>
@@ -1162,8 +1166,8 @@ sub table_row ($report) {
     my $counts = $report->{revisions}[0]{counts};
     my $state  = h( $report->{state} );
     my $author = h( $report->{author} // "" );
-    my $cells  = join "",  map count_cell( $_, $counts->{$_} ), @category_order;
-    my $found  = join " ", grep $counts->{$_}, @category_order;
+    my $cells  = join "", map count_cell( $_, $counts->{$_} ), @category_order;
+    my $found  = join( " ", grep $counts->{$_}, @category_order ) || "none";
     my $number = $report->{number};
     return
         qq(<tr data-author="$author" data-state="$state" data-cats="$found")

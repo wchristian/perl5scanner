@@ -180,8 +180,8 @@ subtest "pages and the index" => sub {
     like $index_html, qr/<tr [^>]*data-cats="stopper code contributor" /,
       "and the categories they have findings in";
     like $index_html, qr{Pull\ requests\ with:</strong>\n<button\ [^>]*data-all[^>]*>all</button>\n
-      <button\ [^>]*data-hide="stopper"}x,
-      "buttons hide pull requests by category, after a toggle for all of them";
+      <button\ [^>]*data-hide="none"[^>]*>no\ findings</button>\n<button\ [^>]*data-hide="stopper"}x,
+      "buttons filter pull requests by category, after a toggle for all of them";
     like $index_html, qr{data-hide="contributor" aria-pressed="false">.*<table class="summary">}s,
       "they start off and sit above the table";
     like $index_html, qr/<details class="pr" id="pr2" data-author="y"/, "and so do cards";
@@ -383,6 +383,19 @@ subtest "the state badge shows GitHub's review decision for open pull requests" 
       "and closed or merged ones show only that";
     is read_json( $out->child("index.json") )->[-1]{review_decision}, "APPROVED",
       "index.json has the decision";
+};
+
+subtest "table rows without findings" => sub {
+    my $dir = tempdir;
+    my $out = tempdir;
+    write_json( $dir->child("prs.json"), { 5 => { number => 5, title => "T5", state => "open" } } );
+    add_review( $dir, 5, "sha5", "2026-12-01T00:00:00Z",
+        { summary => "S", verdict => "", findings => [] } );
+    my $config_file = $dir->child("config.json");
+    write_json( $config_file, { state_dir => "$dir", out_dir => "$out", repo_files() } );
+    render_all( load_config($config_file) );
+    like $out->child("index.html")->slurp_utf8, qr/<tr [^>]*data-cats="none" /,
+      "a row without findings has the category none, for the button no findings";
 };
 
 subtest "platform tags" => sub {
