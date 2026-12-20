@@ -260,6 +260,21 @@ qr{<p class="verdict">Needs work\.</p>\n<p class="impact"><strong>Impact 8/10, a
     is scalar( () = $page =~ m{<script>}g ), 1, "a report page has only its own script";
 };
 
+subtest "the header leaves out reports that no model wrote" => sub {
+    my $dir = tempdir;
+    my $out = tempdir;
+    add_review( $dir, $_, "sha$_", "2026-12-01T00:00:00Z", $review ) for 3, 4;
+    write_json( $dir->child(qw( reviews 4 sha4 meta.json )),
+        { status => "too_large", reviewed_at => "2026-12-01T00:00:00Z", model => "opus" } );
+    my $config_file = $dir->child("config.json");
+    write_json( $config_file, { state_dir => "$dir", out_dir => "$out", repo_files() } );
+    render_all( load_config($config_file) );
+    my $todo = todo "a pull request that is too large to review counts as written by opus";
+    like $out->child("index.html")->slurp_utf8,    qr/written by Claude Opus 5\.5 from/;
+    like $out->child(qw( pr 4.html ))->slurp_utf8, qr/written by an LLM from/;
+    undef $todo;
+};
+
 subtest "the merged review replaces the first one everywhere" => sub {
     my $dir = tempdir;
     my $out = tempdir;
