@@ -703,9 +703,10 @@ my $github_mark = <<~'END';
 
 sub intro ( $config, $root, $cost, @revisions ) {
     my %seen;
-    my $writers = join " or ", grep !$seen{$_}++, map $_->{model_name}, @revisions;
-    my $code    = h( $config->{code_url} );
-    my $legend  = join " ", map legend_entry($_), @category_order;
+    my $writers = join " or ", grep !$seen{$_}++, map $_->{model_name},
+      grep $_->{model_id}, @revisions;
+    my $code   = h( $config->{code_url} );
+    my $legend = join " ", map legend_entry($_), @category_order;
     return expiry_html($config) . <<~"END";
     <div class="intro banner">
     <p>These reports are written by ${\ h( $writers || "an LLM" ) } from each pull request's description, commits,

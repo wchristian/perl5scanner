@@ -269,10 +269,8 @@ subtest "the header leaves out reports that no model wrote" => sub {
     my $config_file = $dir->child("config.json");
     write_json( $config_file, { state_dir => "$dir", out_dir => "$out", repo_files() } );
     render_all( load_config($config_file) );
-    my $todo = todo "a pull request that is too large to review counts as written by opus";
     like $out->child("index.html")->slurp_utf8,    qr/written by Claude Opus 5\.5 from/;
     like $out->child(qw( pr 4.html ))->slurp_utf8, qr/written by an LLM from/;
-    undef $todo;
 };
 
 subtest "the merged review replaces the first one everywhere" => sub {
