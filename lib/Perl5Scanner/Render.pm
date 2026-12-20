@@ -446,6 +446,13 @@ my $script = <<~'END';
             });
     document.addEventListener("click", event => {
         const hide = event.target.closest("button.hide-cat, button.hide-plat");
+        // The first click on a category while all in its row are on turns the
+        // others off, so that a single click shows just that category.
+        const row = hide?.matches(".hide-cat") ? [...hide.parentNode.querySelectorAll("button.hide-cat")] : [];
+        if (row.length && !row.some(isHidden)) {
+            for (const button of row) button.setAttribute("aria-pressed", button === hide ? "false" : "true");
+            return apply();
+        }
         if (hide) {
             hide.setAttribute("aria-pressed", isHidden(hide) ? "false" : "true");
             return apply();
