@@ -67,9 +67,10 @@ sub fetch_open_pulls () {
     $live->child("users.json")->copy( $state->child("users.json") );
     my $config = write_config( "fetched", max_new_per_run => $option{limit} );
     report("fetching the open pull requests");
-    # The fetch updates the same clones as the pipeline's.
+    # Waits for hours if it has to, because the fetch updates the same clones as the
+    # pipeline's, and the pipeline keeps its lock until all new pushes are reviewed.
     die "the pipeline lock stayed taken\n" unless    #
-      my $lock = lock_pipeline(3600);
+      my $lock = lock_pipeline( 6 * 3600 );
     die "bin/fetch failed\n"
       if run_in_chroot( $root, $uid{post}, "/opt/perl5scanner/bin/fetch", config => $config );
     return;
