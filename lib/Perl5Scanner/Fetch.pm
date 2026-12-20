@@ -136,10 +136,10 @@ sub queue_pull ( $github, $config, $users, $pull, $dir ) {
         discussion    => [ discussion( $github, $number ) ],
     );
     $dir->mkpath;
-    $dir->child("pr.diff")->spew_utf8($diff) if not $too_large;
+    $dir->child("pr.diff")->spew_raw($diff) if not $too_large;
     my $commit_diffs =
       ( @commits > 1 and not $too_large ) ? reviewable_commit_diffs( $config, $pull ) : undef;
-    $dir->child("commits.diff")->spew_utf8($commit_diffs)
+    $dir->child("commits.diff")->spew_raw($commit_diffs)
       if defined $commit_diffs and length $commit_diffs <= $config->{max_diff_bytes};
     write_json( $dir->child("pr.json"), \%entry );
     return \%entry;
@@ -174,7 +174,7 @@ sub same_diff_as ( $config, $number, $diff ) {
       my $sha = last_reviewed_head( $state_dir->child( reviews => $number ) );
     my $old_diff = $state_dir->child( queue => $number, $sha, "pr.diff" );
     return undef if not $old_diff->exists;
-    return code_changes( $old_diff->slurp_utf8 ) eq code_changes($diff) ? $sha : undef;
+    return code_changes( $old_diff->slurp_raw ) eq code_changes($diff) ? $sha : undef;
 }
 
 sub last_reviewed_head ($reviews) {

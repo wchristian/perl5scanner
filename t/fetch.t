@@ -290,10 +290,8 @@ subtest "saves diffs byte for byte, also when they aren't ASCII or not even UTF-
     no warnings 'redefine';
     local *Perl5Scanner::Fetch::commit_diffs = sub (@) { $latin1 };
     fetch_pulls( github => $github, config => config_in($dir) );
-    my $todo = todo "the bytes are encoded to UTF-8 a second time";
     is $dir->child(qw( queue 7 head7 pr.diff ))->slurp_raw,      $utf8_diff;
     is $dir->child(qw( queue 7 head7 commits.diff ))->slurp_raw, $latin1;
-    undef $todo;
 };
 
 subtest "updates the state of pulls that are no longer open" => sub {
