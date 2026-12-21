@@ -208,6 +208,22 @@ subtest "a boost allows extra reviews for a while, outside the limit" => sub {
     is review_capacity($config)->{left}, 1, "and its reviews don't count against the limit later";
 };
 
+subtest "a review by deploy/redo-open counts against neither the limit nor the boost" => sub {
+    my $dir    = tempdir;
+    my $config = state_with_queue($dir);
+    $config->{max_reviews_per_day} = 1;
+    my $now = time;
+    $config->{review_boost} =
+      { extra => 1, from => iso_time( $now - 7200 ), until => iso_time( $now + 3600 ) };
+    write_json(
+        $dir->child(qw( reviews 1 redone meta.json )),
+        { last_attempt_at => iso_time( $now - 60 ), redo => 1 }
+    );
+    my $todo = todo "redone reviews count against the limit";
+    is [ review_capacity($config)->@{qw( left boost_left )} ], [ 1, 1 ];
+    undef $todo;
+};
+
 subtest "a boosted review is marked as such" => sub {
     my $dir    = tempdir;
     my $config = state_with_queue( $dir, 3 );
