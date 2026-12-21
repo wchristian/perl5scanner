@@ -125,9 +125,7 @@ subtest "pending reviews put pushes to reviewed pull requests first, the longest
     my $config = state_with_queue( $dir, 3, 7, 20, 30 );
     push_after_review( $dir, 3, "2026-12-02T00:00:00Z" );
     push_after_review( $dir, 7, "2026-12-01T00:00:00Z" );
-    my $todo = todo "pending reviews come newest first, pushes included";
     is [ map $_->{number}, pending_reviews($config) ], [ 7, 3, 30, 20 ];
-    undef $todo;
   };
 
 subtest "pending reviews skip a newest head with the same diff as a reviewed one" => sub {

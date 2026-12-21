@@ -56,10 +56,12 @@ our %finding_fields = (
 
 =head2 pending_reviews
 
-Returns the queue entries that still need a review, newest pull request first.
-In scalar context, returns how many there are. Only the newest head of each pull
-request counts, and not even that one if its diff is the same as that of a
-reviewed head (C<same_diff_as> in its C<pr.json>).
+Returns the queue entries that still need a review. Pushes to pull requests that
+already have a review come first, the one fetched longest ago first, because
+until they are reviewed, the page shows an outdated review. New pull requests
+follow, the newest first. In scalar context, returns how many there are. Only the
+newest head of each pull request counts, and not even that one if its diff is
+the same as that of a reviewed head (C<same_diff_as> in its C<pr.json>).
 
 =cut
 
@@ -70,14 +72,24 @@ sub pending_reviews ($config) {
     for my $pr_dir ( grep -d, $queue->exists ? $queue->children : () ) {
         next unless    #
           my $sha_dir = revision_to_review( grep $_->child("pr.json")->exists, $pr_dir->children );
-        my $dir  = $state_dir->child( reviews => $pr_dir->basename, $sha_dir->basename );
-        my $meta = read_json( $dir->child("meta.json"), {} );
+        my $reviews = $state_dir->child( reviews => $pr_dir->basename );
+        my $dir     = $reviews->child( $sha_dir->basename );
+        my $meta    = read_json( $dir->child("meta.json"), {} );
         next
           if $dir->child("review.json")->exists
           or ( $meta->{attempts} // 0 ) >= $config->{review_attempts};
-        push @pending, { queue_dir => $sha_dir, dir => $dir, number => $pr_dir->basename };
+        push @pending,
+          {
+            queue_dir  => $sha_dir,
+            dir        => $dir,
+            number     => $pr_dir->basename,
+            is_push    => ( has_review($reviews) ? 1 : 0 ),
+            fetched_at => read_json( $sha_dir->child("pr.json") )->{fetched_at} // "",
+          };
     }
-    @pending = sort { $b->{number} <=> $a->{number} } @pending;
+    my @pushes = sort { $a->{fetched_at} cmp $b->{fetched_at} } grep $_->{is_push}, @pending;
+    my @new    = sort { $b->{number}     <=> $a->{number} } grep !$_->{is_push}, @pending;
+    @pending = ( @pushes, @new );
     return @pending;
 }
 
@@ -90,6 +102,9 @@ sub revision_to_review (@sha_dirs) {
       @sha_dirs;
     return $newest->{same_diff_as} ? undef : $newest->{dir};
 }
+
+sub has_review ($reviews)    #
+{ $reviews->exists and grep $_->child("review.json")->exists, $reviews->children }
 
 =head2 review_capacity
 

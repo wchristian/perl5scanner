@@ -733,8 +733,9 @@ sub intro ( $config, $root, $cost, @revisions ) {
     the platforms. A new report shows the first review until the merged one is ready, and older ones, up to
     2026-12-20, come from a single review. The prompts are shown in full, together with what Claude Code
     is allowed to read, on the <a href="${root}prompt.html">prompt page</a>.</p>
-    <p><strong>Coverage</strong> Every open pull request is reviewed, drafts included, newest first,
-    and again after each push that changes its diff. At most $config->{max_reviews_per_day} pushes
+    <p><strong>Coverage</strong> Every open pull request is reviewed, drafts included, and again after
+    each push that changes its diff. Pushes to reviewed pull requests come first, the longest waiting
+    first, then new pull requests, the newest first. At most $config->{max_reviews_per_day} pushes
     get a review in any 24 hours, so new ones may wait a while. Christian Walde (Mithaldu) pays for them
     through a Claude subscription.</p>
     ${\ cost_html($cost) }<p><strong>Categories</strong> <span class="legend-tags">$legend</span></p>

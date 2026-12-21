@@ -20,8 +20,11 @@ Perl5Scanner::Fetch - queue pull requests for review
     my @queued = fetch_pulls( github => $github, config => $config );
 
 Queues the head commits of open pull requests, drafts included, that were never
-queued before, newest pull request first, until C<max_new_per_run> are waiting
-for review. So a push queues a pull request again, but new comments don't. When
+queued before. So a push queues a pull request again, but new comments don't.
+New pull requests are queued newest first, until C<max_new_per_run> are waiting
+for review. A push to a pull request that already has a review is always
+queued, because it is reviewed before new pull requests (see
+L<Perl5Scanner::Review/pending_reviews>). When
 the new head's diff is the same as that of the last reviewed head, apart from
 C<index> lines and hunk headers, as after a rebase, C<same_diff_as> in its
 C<pr.json> names that head, and the new one isn't reviewed.
@@ -63,11 +66,12 @@ sub fetch_pulls (%args) {
     my $room = $config->{max_new_per_run} - pending_reviews($config);
     my @queued;
     for my $pull (@open) {
-        last if $room <= 0;
         my $dir = $state_dir->child( queue => $pull->{number}, $pull->{head}{sha} );
         next if $dir->exists;
+        my $is_push = last_reviewed_head( $state_dir->child( reviews => $pull->{number} ) );
+        next if $room <= 0 and not $is_push;
         push @queued, queue_pull( $github, $config, $users, $pull, $dir );
-        $room-- if not $queued[-1]{same_diff_as};
+        $room-- if not $is_push;
         $prs->{ $pull->{number} }{author_name} = $users->{ $pull->{user}{login} };
     }
 

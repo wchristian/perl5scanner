@@ -13,7 +13,7 @@ use Perl5Scanner::Review::Platforms qw( pending_platforms tag_platforms );
 
 =head1 NAME
 
-review - run Claude Code on the newest queued perl5 pull request revision, or follow up on a review
+review - run Claude Code on the next queued perl5 pull request revision, or follow up on a review
 
 =head1 SYNOPSIS
 
@@ -23,9 +23,10 @@ Run as the user without a GitHub token. The Claude Code token is read from file
 descriptor 3, if it is open, so that it never appears in a command line or in a
 file this user can read; otherwise Claude Code's own login is used.
 
-Reviews one revision, the one with the highest pull request number, and prints
-a line about it. If there is nothing to review, or C<max_reviews_per_day>
-reviews started in the last 24 hours and no C<review_boost> is left, it takes the
+Reviews one revision, the first in the order of
+L<Perl5Scanner::Review/pending_reviews>, and prints a line about it. If there is
+nothing to review, or C<max_reviews_per_day> reviews started in the last 24
+hours and no C<review_boost> is left, it takes the
 first of these steps that has something to do, for the newest pull request that
 needs it:
 
@@ -42,7 +43,7 @@ needs it:
 =back
 
 Exits with status 2 if there was nothing to do at all, so that C<deploy/run> can
-fetch again after each run and always pick the newest pull request next.
+fetch again after each run, so that a new push or pull request can come next.
 
 =cut
 
