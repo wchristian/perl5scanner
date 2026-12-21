@@ -408,7 +408,6 @@ subtest "reports say when the pull request has a newer push than the reviewed on
     my %rows = map +( $_->{number} => $_ ), read_json( $out->child("index.json") )->@*;
     is $rows{6}{newer_head}, undef, "index.json has no newer push when the newest is reviewed";
     is $rows{7}{newer_head}, undef, "or the pull request is no longer open";
-    my $todo = todo "the page knows only reviewed heads";
     is $rows{4}{newer_head},
       { sha => "new4", seen_at => "2026-12-02T10:00:00Z", same_changes => 0 },
       "but names one that isn't reviewed";
@@ -427,7 +426,6 @@ subtest "reports say when the pull request has a newer push than the reviewed on
     like $index_html, qr{<a href="pr/4.html">[^<]*</a> <span class="state newer"},
       "the table marks the outdated review";
     like $index_html, qr{<b>1</b>with a newer push not reviewed yet</span>}, "and counts it";
-    undef $todo;
 };
 
 subtest "table rows without findings" => sub {

@@ -109,7 +109,9 @@ C<prs.json> data, size and author name from its queue entry, and C<revisions>,
 newest first, each with sha, status, timestamps, model, cost, blead commit,
 review (see L<Perl5Scanner::Review::Merge/shown_review>) and counts. The newest revision of an
 open pull request that GitHub reports as conflicting gets a show stopper
-finding that says so.
+finding that says so. When an open pull request's head on GitHub isn't its
+newest reviewed revision, C<newer_head> names it, says when fetch first saw it,
+and whether it has the same changes as the reviewed one.
 
 =cut
 
@@ -138,6 +140,7 @@ sub collect_reports ($config) {
         };
         add_conflict_finding( $revisions[0] )
           if $reports[-1]{state} eq "open" and ( $reports[-1]{mergeable} // "" ) eq "CONFLICTING";
+        $reports[-1]{newer_head} = newer_head( $state_dir, $reports[-1] );
     }
     return sort { $b->{number} <=> $a->{number} } @reports;
 }
@@ -153,6 +156,18 @@ sub add_conflict_finding ($revision) {
       };
     $revision->{counts} = count_findings( $revision->{review} );
     return;
+}
+
+sub newer_head ( $state_dir, $report ) {
+    my ( $number, $sha ) = $report->@{qw( number head_sha )};
+    return undef if $report->{state} ne "open" or not $sha;
+    return undef if $sha eq $report->{revisions}[0]{sha};
+    my $pull = read_json( $state_dir->child( queue => $number, $sha, "pr.json" ), {} );
+    return {
+        sha          => $sha,
+        seen_at      => $report->{head_seen_at},
+        same_changes => $pull->{same_diff_as} ? 1 : 0,
+    };
 }
 
 sub revision ($dir) {
@@ -221,6 +236,7 @@ sub index_row ($report) {
         },
         reviewed_at     => $latest->{reviewed_at},
         head_sha        => $latest->{sha},
+        newer_head      => $report->{newer_head},
         blead_sha       => $latest->{blead_sha},
         model_id        => $latest->{model_id},
         claude_code     => $latest->{claude_code},
@@ -372,6 +388,8 @@ my $style = <<~'END';
     .state { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; margin-left: 6px; vertical-align: 2px; white-space: nowrap; }
     .state.open { color: var(--comment); } .state.merged { color: var(--doc); } .state.closed, .state.draft { color: var(--muted); }
     .state.approved { color: var(--card); background: var(--comment); border-color: var(--comment); } .state.changes { color: var(--med); }
+    .state.newer { color: var(--med); }
+    p.newer { color: var(--med); font-size: 14px; margin: 0 0 6px; }
     .what { margin: 6px 0 10px; }
     .verdict { margin: 0 0 6px; font-weight: 600; }
     ul.findings { list-style: none; padding: 0; margin: 8px 0 0; columns: 30em; column-gap: 32px; }
@@ -907,12 +925,30 @@ sub card ( $report, $on_index ) {
     $start
     <div class="meta">$meta</div>
     <div class="links">${report_html}<a href="${\ h( $report->{url} ) }">pull request on GitHub &#8599;</a>
-    &middot; reviewed ${\ display_time( $latest->{reviewed_at} ) }$blead$without</div>
-    <p class="what">${\ inline_html( $review->{summary} ) }</p>
+    &middot; commit ${\ commit_link( $report, $latest->{sha} ) } reviewed ${\ display_time( $latest->{reviewed_at} ) }$blead$without</div>
+    ${\ newer_head_html($report) }<p class="what">${\ inline_html( $review->{summary} ) }</p>
     $verdict
     ${\ impact_html( $latest->{impact} ) }${\ platforms_html( $latest->{platforms} ) }${\ findings_html( $latest ) }
     $end
     END
+}
+
+sub commit_link ( $report, $sha ) {
+    my $short = h( substr $sha, 0, 10 );
+    return $short if not $report->{url};
+    return qq(<a href="${\ h("$report->{url}/commits/$sha") }">$short</a>);
+}
+
+sub newer_head_html ($report) {
+    my $newer = $report->{newer_head};
+    return "" if not $newer;
+    my $commit = commit_link( $report, $newer->{sha} );
+    return qq(<p class="newer">The newer push $commit has the same changes as the reviewed one,)
+      . qq( so it isn't reviewed again.</p>\n)
+      if $newer->{same_changes};
+    my $at = $newer->{seen_at} ? " at " . display_time( $newer->{seen_at} ) : "";
+    return qq(<p class="newer">A newer push, $commit$at, isn't reviewed yet,)
+      . qq( so this review may be outdated.</p>\n);
 }
 
 my %decision_labels = ( APPROVED => "approved", CHANGES_REQUESTED => "changes requested" );
@@ -1061,6 +1097,7 @@ sub stats_html ( $config, @reports ) {
         [ $on_github                                     => "pull requests open on GitHub" ],
         [ scalar @open                                   => "of them reviewed" ],
         [ $on_github - @open                             => "not reviewed yet" ],
+        [ scalar( grep has_unreviewed_push($_), @open )  => "with a newer push not reviewed yet" ],
         [ scalar( grep has_stopper($_), @open )          => "with a show stopper" ],
         [ scalar( grep high_impact($_), @open )          => "with impact 5 or more" ],
         [ scalar( grep platform_specific($_), @open )    => "platform-specific" ],
@@ -1076,10 +1113,12 @@ sub open_pull_count ($config) {
     return scalar grep $_->{state} eq "open", values $prs->%*;
 }
 
+sub has_unreviewed_push ($report)    #
+{ $report->{newer_head} and not $report->{newer_head}{same_changes} }
 sub has_stopper ($report) { $report->{revisions}[0]{counts}{stopper} }
 sub high_impact ($report) { ( $report->{revisions}[0]{impact}{impact} // 0 ) >= 5 }
 
-sub platform_specific ($report)    #
+sub platform_specific ($report)      #
 { grep $_ ne "all", ( $report->{revisions}[0]{platforms}{platforms} // [] )->@* }
 
 sub prompt_page ($config) {
@@ -1163,6 +1202,9 @@ sub column_head ($category) {
       . qq(<span class="tag $category">$column_labels{$category}</span></th>);
 }
 
+my $newer_push_badge = qq( <span class="state newer")
+  . qq( title="a newer push isn't reviewed yet, so the review may be outdated">new push</span>);
+
 sub table_row ($report) {
     my $counts = $report->{revisions}[0]{counts};
     my $state  = h( $report->{state} );
@@ -1175,7 +1217,8 @@ sub table_row ($report) {
       . qq( data-platforms="${\ platforms_attribute( $report->{revisions}[0]{platforms} ) }">)
       . qq(<td class="n github" data-sort="$number">)
       . qq(<a href="${\ h( $report->{url} ) }">#$number&nbsp;&#8599;</a></td>)
-      . qq(<td class="report"><a href="pr/$number.html">${\ h( $report->{title} ) }</a></td>)
+      . qq(<td class="report"><a href="pr/$number.html">${\ h( $report->{title} ) }</a>)
+      . ( has_unreviewed_push($report) ? $newer_push_badge : "" ) . "</td>"
       . qq(<td class="who">${\ author_html($report) }</td>)
       . qq(<td class="opened" data-sort="${\ h( $report->{created_at} // "" ) }">${\ opened($report) }</td>)
       . qq(<td class="st">${\ state_badge($report) }</td>)

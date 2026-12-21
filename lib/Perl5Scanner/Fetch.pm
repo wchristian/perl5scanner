@@ -43,7 +43,9 @@ fails.
 Also keeps C<prs.json> up to date: title, author and state of every pull request
 that is open or has been queued, so that the index can show which ones were
 merged or closed since, and for open ones GitHub's C<mergeable> state and review
-decision, so that it can mark merge conflicts and approvals. Caches authors'
+decision, so that it can mark merge conflicts and approvals, and the head commit
+with the time a fetch first saw it, so that it can say when a review is
+outdated. Caches authors'
 display names in C<users.json>.
 
 Returns the queued entries' C<pr.json> data.
@@ -89,8 +91,19 @@ sub open_pull_summary ( $pull, $users, $prs, $github_state ) {
     return {
         pull_summary( $pull, $users )->%*,
         $github_state->%{qw( review_decision approved_by changes_requested_by )},
-        mergeable => $mergeable,
+        mergeable    => $mergeable,
+        head_sha     => $pull->{head}{sha},
+        head_seen_at => head_seen_at( $prs->{ $pull->{number} }, $pull->{head}{sha} ),
     };
+}
+
+# Keeps the time of the first fetch that saw the head, because GitHub's pull
+# request data has no time for the push.
+sub head_seen_at ( $known, $sha ) {
+    $known //= {};
+    return $known->{head_seen_at}
+      if ( $known->{head_sha} // "" ) eq $sha and $known->{head_seen_at};
+    return now_iso();
 }
 
 sub pull_summary ( $pull, $users ) {
