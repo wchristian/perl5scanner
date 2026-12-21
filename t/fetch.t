@@ -181,6 +181,21 @@ subtest "caps waiting entries per run" => sub {
       "nothing while two are still waiting for review";
 };
 
+subtest "queues a push to a reviewed pull request also while the queue is full" => sub {
+    my $dir    = tempdir;
+    my $github = reviewed_pull( $dir, $reviewed_diff );
+    my $config = config_in( $dir, max_new_per_run => 1 );
+    push $github->pulls->@*, FakeGitHub::fake_pull( number => 4 );
+    fetch_pulls( github => $github, config => $config );
+    $github->pulls->[0]{head}{sha} = "changed";
+    $github->diffs->{5} = "$reviewed_diff+z\n";
+    push $github->pulls->@*, FakeGitHub::fake_pull( number => 6 );
+    my $todo = todo "pushes wait for room in the queue like new pull requests";
+    is queued_numbers( fetch_pulls( github => $github, config => $config ) ), [5],
+      "but not the new pull request";
+    undef $todo;
+};
+
 my @omitted = ( { path => "cpan/X.pm", reason => "maintained upstream on CPAN" } );
 
 subtest "makes large diffs from git, without the files it leaves out" => sub {

@@ -112,6 +112,24 @@ subtest "pending reviews take only the newest head of a pull request" => sub {
     is [ map $_->{queue_dir}->basename, pending_reviews($config) ], ["newer"];
 };
 
+sub push_after_review ( $dir, $number, $fetched_at ) {
+    add_head( $dir, $number, "head$number", fetched_at => "2026-11-30T00:00:00Z" );
+    $dir->child( reviews => $number, "head$number", "review.json" )->touchpath;
+    add_head( $dir, $number, "pushed", fetched_at => $fetched_at );
+    return;
+}
+
+subtest "pending reviews put pushes to reviewed pull requests first, the longest waiting first" =>
+  sub {
+    my $dir    = tempdir;
+    my $config = state_with_queue( $dir, 3, 7, 20, 30 );
+    push_after_review( $dir, 3, "2026-12-02T00:00:00Z" );
+    push_after_review( $dir, 7, "2026-12-01T00:00:00Z" );
+    my $todo = todo "pending reviews come newest first, pushes included";
+    is [ map $_->{number}, pending_reviews($config) ], [ 7, 3, 30, 20 ];
+    undef $todo;
+  };
+
 subtest "pending reviews skip a newest head with the same diff as a reviewed one" => sub {
     my $dir    = tempdir;
     my $config = state_with_queue( $dir, 3 );
