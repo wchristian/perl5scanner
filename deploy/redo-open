@@ -5,9 +5,9 @@ use experimental qw( signatures postderef );
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use Getopt::Long 'GetOptions';
-use List::Util 'min';
+use List::Util qw( max min );
 use Path::Tiny 'path';
-use POSIX 'strftime';
+use POSIX qw( strftime WNOHANG );
 use Perl5Scanner::Files qw( read_json write_json iso_time );
 use Perl5Scanner::Host qw( lock_pipeline run_command run_in_chroot );
 
@@ -17,12 +17,17 @@ redo-open - review all open pull requests again, for example after a change of t
 
 =head1 SYNOPSIS
 
-    /srv/p5review/root/opt/perl5scanner/deploy/redo-open [--jobs 3] [--limit 10]
+    /srv/p5review/root/opt/perl5scanner/deploy/redo-open [--jobs 3] [--limit 10] [--per-hour 5]
 
 Run as root on the host. Fetches every open pull request anew, or with C<--limit>
 only that many of the newest, and runs all steps of F<bin/review> on each, several
 pull requests at a time. The normal pipeline keeps running meanwhile, and these
 reviews count against neither C<max_reviews_per_day> nor C<review_boost>.
+
+Starts at most C<--per-hour> pull requests an hour, evenly spread (5 by default,
+0 for no limit), so that the run stays within the usage that the Claude
+subscription includes. Each pull request takes about two dollars of it, counted
+at API prices.
 
 A finished report replaces the old one on the pages with the next run of the
 pipeline. Pull requests are skipped when their newest commit already has a merged
@@ -44,9 +49,9 @@ Code token file.
 # cron's PATH lacks the sbin directories, where chroot lives
 $ENV{PATH} = "/usr/sbin:/usr/bin:/sbin:/bin";
 $| = 1;
-my %option = ( jobs => 3, limit => 1_000_000 );
-die "usage: redo-open [--jobs n] [--limit n]\n"
-  if not GetOptions( \%option, "jobs=i", "limit=i" );
+my %option = ( jobs => 3, limit => 1_000_000, per_hour => 5 );
+die "usage: redo-open [--jobs n] [--limit n] [--per-hour n]\n"
+  if not GetOptions( \%option, "jobs=i", "limit=i", "per-hour=i" => \$option{per_hour} );
 my $root         = path( $ENV{P5REVIEW_ROOT} || "/srv/p5review/root" );
 my $claude_token = $ENV{P5REVIEW_CLAUDE_TOKEN} || "/srv/p5review/claude-token";
 my %uid          = ( review => 2101, post => 2102 );
@@ -96,18 +101,23 @@ sub is_merged ( $number, $sha ) {
 }
 
 sub review_all (@pulls) {
-    my ( $started, $done, %number_of ) = ( time, 0 );
-    my $total = @pulls;
+    my ( $started, $done, $next_start, %number_of ) = ( time, 0, 0 );
+    my $total    = @pulls;
+    my $interval = $option{per_hour} ? 3600 / $option{per_hour} : 0;
     while ( @pulls or %number_of ) {
-        while ( @pulls and keys %number_of < $option{jobs} ) {
+        if ( @pulls and keys %number_of < $option{jobs} and time >= $next_start ) {
             my $pull = shift @pulls;
             my $pid  = fork // die "can't fork: $!\n";
             exit review_pull( $pull->@{qw( number sha )} ) if not $pid;
             $number_of{$pid} = $pull->{number};
+            $next_start = time + $interval;
+            next;
         }
-        delete $number_of{ wait() };
+        my $finished = waitpid -1, WNOHANG;
+        if ( $finished <= 0 ) { sleep 10; next }
+        delete $number_of{$finished};
         $done++;
-        my $left = ( time - $started ) / $done * ( $total - $done );
+        my $left = max( ( time - $started ) / $done * ( $total - $done ), @pulls * $interval );
         my $end  = iso_time( time + $left );
         report( sprintf "%d of %d done, %.1f hours left, until $end", $done, $total, $left / 3600 );
     }
