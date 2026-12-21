@@ -86,6 +86,25 @@ subtest "unchanged heads don't count against the cap" => sub {
     is queued_numbers( fetch_pulls( github => $github, config => $config ) ), [ 5, 4 ];
 };
 
+subtest "records each open pull request's head and when fetch first saw it" => sub {
+    my $dir    = tempdir;
+    my $config = config_in($dir);
+    my $github = FakeGitHub->new( pulls => [ FakeGitHub::fake_pull( number => 5 ) ] );
+    write_json( $dir->child("prs.json"),
+        { 5 => { head_sha => "head5", head_seen_at => "2026-12-01T00:00:00Z" } } );
+    fetch_pulls( github => $github, config => $config );
+    my $todo = todo "prs.json has no heads";
+    is [ read_json( $dir->child("prs.json") )->{5}->@{qw( head_sha head_seen_at )} ],
+      [ "head5", "2026-12-01T00:00:00Z" ], "the time stays while the head does";
+    $github->pulls->[0]{head}{sha} = "newhead";
+    fetch_pulls( github => $github, config => $config );
+    my $pull = read_json( $dir->child("prs.json") )->{5};
+    is $pull->{head_sha}, "newhead";
+    ok +( $pull->{head_seen_at} // "" ) gt "2026-12-01T00:00:00Z",
+      "a new head gets the time of the fetch";
+    undef $todo;
+};
+
 subtest "records merge conflicts, keeping the last known state while GitHub works it out" => sub {
     my $dir    = tempdir;
     my $config = config_in($dir);

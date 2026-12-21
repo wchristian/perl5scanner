@@ -385,6 +385,51 @@ subtest "the state badge shows GitHub's review decision for open pull requests" 
       "index.json has the decision";
 };
 
+subtest "reports say when the pull request has a newer push than the reviewed one" => sub {
+    my $dir       = tempdir;
+    my $out       = tempdir;
+    my %open_pull = ( state => "open", head_seen_at => "2026-12-02T10:00:00Z" );
+    write_json(
+        $dir->child("prs.json"),
+        {
+            4 => { number => 4, url => "https://u/4", head_sha => "new4",     %open_pull },
+            5 => { number => 5, url => "https://u/5", head_sha => "rebased5", %open_pull },
+            6 => { number => 6, url => "https://u/6", head_sha => "sha6",     %open_pull },
+            7 => { number => 7, url => "https://u/7", head_sha => "new7",     state => "merged" },
+        }
+    );
+    add_review( $dir, $_, "sha$_", "2026-12-01T00:00:00Z",
+        { summary => "S", verdict => "", findings => [] } )
+      for 4 .. 7;
+    write_json( $dir->child(qw( queue 5 rebased5 pr.json )), { same_diff_as => "sha5" } );
+    my $config_file = $dir->child("config.json");
+    write_json( $config_file, { state_dir => "$dir", out_dir => "$out", repo_files() } );
+    render_all( load_config($config_file) );
+    my %rows = map +( $_->{number} => $_ ), read_json( $out->child("index.json") )->@*;
+    is $rows{6}{newer_head}, undef, "index.json has no newer push when the newest is reviewed";
+    is $rows{7}{newer_head}, undef, "or the pull request is no longer open";
+    my $todo = todo "the page knows only reviewed heads";
+    is $rows{4}{newer_head},
+      { sha => "new4", seen_at => "2026-12-02T10:00:00Z", same_changes => 0 },
+      "but names one that isn't reviewed";
+    is $rows{5}{newer_head}{same_changes}, 1, "and says when it has the reviewed changes";
+    my $time = qr{<time[^>]*>2026-12-02 10:00 UTC</time>};
+    like $out->child(qw( pr 4.html ))->slurp_utf8,
+      qr{A newer push, <a href="https://u/4/commits/new4">new4</a> at $time, isn't reviewed yet},
+      "the report page says that the review may be outdated";
+    like $out->child(qw( pr 5.html ))->slurp_utf8,
+      qr{The newer push <a href="https://u/5/commits/rebased5">rebased5</a> has the same changes},
+      "or that the newer push needs no review";
+    like $out->child(qw( pr 6.html ))->slurp_utf8,
+      qr{commit <a href="https://u/6/commits/sha6">sha6</a> reviewed <time},
+      "report pages name the reviewed commit";
+    my $index_html = $out->child("index.html")->slurp_utf8;
+    like $index_html, qr{<a href="pr/4.html">[^<]*</a> <span class="state newer"},
+      "the table marks the outdated review";
+    like $index_html, qr{<b>1</b>with a newer push not reviewed yet</span>}, "and counts it";
+    undef $todo;
+};
+
 subtest "table rows without findings" => sub {
     my $dir = tempdir;
     my $out = tempdir;
