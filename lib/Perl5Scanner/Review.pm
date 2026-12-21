@@ -100,7 +100,8 @@ Returns C<left>, how many more may start now, and C<next_slot_at>, when one
 more than those becomes possible, because a counted start leaves the window;
 undef if there are no counted starts. Also returns C<boost_left>, how many
 reviews the C<review_boost> of the configuration still allows: C<extra> more
-between C<from> and C<until>, which don't count against the limit.
+between C<from> and C<until>, which don't count against the limit. Reviews
+marked C<redo> by F<deploy/redo-open> count against neither.
 
 =cut
 
@@ -110,7 +111,7 @@ sub review_capacity ($config) {
     my $since  = iso_time( time - $DAY );
     my @metas  = map read_json($_), review_meta_files($config);
     my @starts = sort { $a cmp $b } grep $_ gt $since, map $_->{last_attempt_at} // "",
-      grep !$_->{boosted}, @metas;
+      grep !( $_->{boosted} or $_->{redo} ), @metas;
     my $over = @starts - $config->{max_reviews_per_day};
     my $next = $starts[ max( 0, $over ) ];
     return {

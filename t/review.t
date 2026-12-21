@@ -219,9 +219,7 @@ subtest "a review by deploy/redo-open counts against neither the limit nor the b
         $dir->child(qw( reviews 1 redone meta.json )),
         { last_attempt_at => iso_time( $now - 60 ), redo => 1 }
     );
-    my $todo = todo "redone reviews count against the limit";
     is [ review_capacity($config)->@{qw( left boost_left )} ], [ 1, 1 ];
-    undef $todo;
 };
 
 subtest "a boosted review is marked as such" => sub {

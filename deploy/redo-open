@@ -22,7 +22,7 @@ redo-open - review all open pull requests again, for example after a change of t
 Run as root on the host. Fetches every open pull request anew, or with C<--limit>
 only that many of the newest, and runs all steps of F<bin/review> on each, several
 pull requests at a time. The normal pipeline keeps running meanwhile, and these
-reviews don't count against C<max_reviews_per_day>.
+reviews count against neither C<max_reviews_per_day> nor C<review_boost>.
 
 A finished report replaces the old one on the pages with the next run of the
 pipeline. Pull requests are skipped when their newest commit already has a merged
@@ -175,10 +175,20 @@ sub publish ( $number, $sha, $review ) {
       if is_merged( $number, $sha )
       or is_outdated( $number, $queue );
     my $findings = read_json( $review->child("merge.json") )->{findings}->@*;
+    mark_as_redo($review);
     run_command( "chown", "-R", "$uid{post}:$uid{post}", "$queue" );
     replace( $queue,  $live->child( queue   => $number, $sha ), $uid{post} );
     replace( $review, $live->child( reviews => $number, $sha ), $uid{review} );
     return report("#$number replaced, $findings findings");
+}
+
+# Marks the review as redone instead of boosted, because the live pipeline's review_boost
+# counts every boosted review.
+sub mark_as_redo ($review) {
+    my $meta = $review->child("meta.json");
+    write_json( $meta, { read_json($meta)->%*, boosted => 0, redo => 1 } );
+    run_command( "chown", "$uid{review}:$uid{review}", "$meta" );
+    return;
 }
 
 sub is_outdated ( $number, $queue ) {
