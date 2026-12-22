@@ -27,6 +27,7 @@
       "Read(//var/lib/perl5scanner/queue/**)"
     ]
   },
+  "cleanupPeriodDays": 36500,
   "env": {
     "DISABLE_AUTOUPDATER": "1",
     "DISABLE_TELEMETRY": "1",
