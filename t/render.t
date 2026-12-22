@@ -49,6 +49,7 @@ sub add_review ( $dir, $number, $sha, $reviewed_at, $data ) {
             reviewed_at         => $reviewed_at,
             model               => "claude-opus-5-5",
             effort              => "medium",
+            code_commit         => "c0de",
             model_id            => "claude-opus-5-5",
             claude_code_version => "9.9.9",
             cost_usd            => 0.5,
@@ -138,8 +139,9 @@ subtest "pages and the index" => sub {
     my $index = read_json( $out->child("index.json") );
     is [ map $_->{number}, $index->@* ], [ 2, 1 ], "newest pull request first";
     is [ $index->[0]->@{qw( head_sha author_name additions )} ], [ "ccc", "Name 2", 10 ];
-    is [ $index->[0]->@{qw( model_id effort claude_code )} ],
-      [ "claude-opus-5-5", "medium", "9.9.9" ], "index.json says what the review was done with";
+    is [ $index->[0]->@{qw( model_id effort claude_code code_commit )} ],
+      [ "claude-opus-5-5", "medium", "9.9.9", "c0de" ],
+      "index.json says what the review was done with";
     is $index->[0]{created_at}, "2026-11-02T08:00:00Z",
       "index.json says when a pull request was opened";
     is [ $index->[1]->@{qw( show_stoppers state )} ], [ 1, "merged" ];

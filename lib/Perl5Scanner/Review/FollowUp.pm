@@ -21,8 +21,9 @@ Perl5Scanner::Review::FollowUp - Claude Code runs that work on a finished review
     my $record = run_follow_up( $config, $pending[0]{dir}, %run );
 
 A follow-up runs in the review's directory, with the review's settings, and
-records its attempts, model, effort, Claude Code version, status, cost, errors and
-result in C<E<lt>nameE<gt>.json> there. C<E<lt>nameE<gt>-claude.json> keeps the raw output.
+records its attempts, settings (see L<Perl5Scanner::Review/run_settings>), status,
+cost, errors and result in C<E<lt>nameE<gt>.json> there.
+C<E<lt>nameE<gt>-claude.json> keeps the raw output.
 
 =head2 pending_follow_ups
 

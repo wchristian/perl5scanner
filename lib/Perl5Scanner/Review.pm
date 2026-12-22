@@ -233,20 +233,35 @@ sub checkout_values ($config) {
     $record->%* = ( $record->%*, run_settings($config) );
 
 Returns what a run is started with, for its record: C<model> and C<effort> from
-the configuration, and C<claude_code_version>. The model that then did most of
-the work is recorded as C<model_id> (see L</main_model>). Claude Code's answer
-doesn't name the effort.
+the configuration, C<claude_code_version>, and C<code_commit>, the commit of
+perl5scanner in C<code_dir>, which has the prompts, the settings file and the
+answer schemas. The model that then did most of the work is recorded as
+C<model_id> (see L</main_model>). Claude Code's answer doesn't name the effort.
 
 =cut
 
-sub run_settings ($config)    #
-{ ( $config->%{qw( model effort )}, claude_code_version => claude_code_version() ) }
+sub run_settings ($config) {
+    return (
+        $config->%{qw( model effort )},
+        claude_code_version => claude_code_version(),
+        code_commit         => code_commit( $config->{code_dir} ),
+    );
+}
 
 sub claude_code_version () {
-    return "" unless          #
+    return "" unless    #
       open my $output, "-|", "claude", "--version";
     my ($version) = ( <$output> // "" ) =~ /\A(\d\S*)/;
     return $version // "";
+}
+
+# Names the directory as safe, because it belongs to root, and git otherwise
+# refuses to read a repository of another user.
+sub code_commit ($dir) {
+    return "" unless    #
+      open my $git, "-|", "git", "-c", "safe.directory=$dir", "-C", $dir, "rev-parse", "HEAD";
+    chomp( my $commit = <$git> // "" );
+    return $commit;
 }
 
 =head2 fill_prompt

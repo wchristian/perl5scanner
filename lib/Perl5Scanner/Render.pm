@@ -112,7 +112,8 @@ sub count_findings ($review) {
 
 Returns one hashref per reviewed pull request, newest pull request first: its
 C<prs.json> data, size and author name from its queue entry, and C<revisions>,
-newest first, each with sha, status, timestamps, model, effort, cost, blead commit,
+newest first, each with sha, status, timestamps, model, effort, perl5scanner commit,
+cost, blead commit,
 review (see L<Perl5Scanner::Review::Merge/shown_review>) and counts. The newest revision of an
 open pull request that GitHub reports as conflicting gets a show stopper
 finding that says so. When an open pull request's head on GitHub isn't its
@@ -189,6 +190,7 @@ sub revision ($dir) {
         model       => $meta->{model}       // "",
         model_id    => $meta->{model_id},
         effort      => $meta->{effort},
+        code_commit => $meta->{code_commit},
         claude_code => $meta->{claude_code_version},
         model_name  => model_name($meta),
         cost_usd    => $meta->{cost_usd},
@@ -260,6 +262,7 @@ sub index_row ($report) {
         blead_sha       => $latest->{blead_sha},
         model_id        => $latest->{model_id},
         effort          => $latest->{effort},
+        code_commit     => $latest->{code_commit},
         claude_code     => $latest->{claude_code},
         status          => $latest->{status},
         counts          => $latest->{counts},

@@ -172,6 +172,19 @@ subtest "a review runs Claude Code in a directory with only the pull request's f
     is review_capacity($config)->{left}, 19, "the review counts against the limit";
 };
 
+subtest "a review records the commit of perl5scanner that it ran with" => sub {
+    my $dir  = tempdir;
+    my $code = tempdir;
+    system( "git", "-C", "$code", $_->@* ) == 0
+      or die "git $_->[0] failed\n"
+      for [qw( init --quiet )],
+      [qw( -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m one )];
+    my $config = state_with_queue( $dir, 3 );
+    $config->{code_dir} = "$code";
+    is review_entry( $config, pending_reviews($config) )->{code_commit} . "\n",
+      `git -C $code rev-parse HEAD`;
+};
+
 subtest "a review also sees each commit's own diff, if fetch saved them" => sub {
     my $dir    = tempdir;
     my $config = state_with_queue( $dir, 3 );
