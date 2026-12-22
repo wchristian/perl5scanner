@@ -500,6 +500,124 @@ sub add_platforms ( $dir, $number, $platforms, $at_risk, $reason ) {
     return;
 }
 
+subtest "feeds announce finished reviews, for all pull requests and per author" => sub {
+    my $dir = tempdir;
+    my $out = tempdir;
+    write_json(
+        $dir->child("prs.json"),
+        {
+            10 => {
+                number    => 10,
+                title     => "Fix <thing>",
+                author    => "alice",
+                url       => "https://u/10",
+                state     => "open",
+                mergeable => "CONFLICTING",
+            },
+            11 => {
+                number => 11,
+                title  => "T11",
+                author => "carol",
+                url    => "https://u/11",
+                state  => "open"
+            },
+            12 => {
+                number => 12,
+                title  => "T12",
+                author => "bob",
+                url    => "https://u/12",
+                state  => "merged"
+            },
+        }
+    );
+    add_review(
+        $dir, 10, "old10",
+        "2026-12-01T00:00:00Z",
+        {
+            summary  => "S",
+            verdict  => "Add a test.",
+            findings => [ finding( test => low => "T." ) ]
+        }
+    );
+    add_review( $dir, 10, "new10", "2026-12-05T00:00:00Z", $review );
+    review_twice( $dir, 10, "new10" );
+    write_json( $dir->child(qw( reviews 10 new10 second.json )), { status => "reviewed" } );
+    write_json( $dir->child(qw( reviews 10 new10 merge.json )),
+        { $review->%*, status => "merged", merged_at => "2026-12-05T02:00:00Z" } );
+    write_json( $dir->child(qw( reviews 10 new10 consolidate.json )),
+        { $review->%*, status => "consolidated", consolidated_at => "2026-12-05T03:00:00Z" } );
+    add_review( $dir, 11, "sha11", "2026-12-06T00:00:00Z", $review );
+    review_twice( $dir, 11, "sha11" );
+    add_review( $dir, 12, "sha12", "2026-12-03T00:00:00Z",
+        { summary => "S", verdict => "", findings => [] } );
+    my $config_file = $dir->child("config.json");
+    write_json( $config_file,
+        { state_dir => "$dir", out_dir => "$out", base_url => "https://example.org", repo_files() }
+    );
+    render_all( load_config($config_file) );
+
+    my $all     = $out->child("reviews.atom")->slurp_raw;
+    my @entries = $all =~ m{<entry>(.*?)</entry>}gs;
+    is [ map /<id>([^<]+)/, @entries ],
+      [ map "tag:example.org,2026-12-22:pr/$_", qw( 10/new10 12/sha12 10/old10 ) ],
+      "the feed of all reviews lists every finished review, newest first";
+    like $all, qr{<link href="https://example.org/reviews.atom" rel="self"/>}, "and links itself";
+    like $all, qr{<updated>2026-12-05T03:00:00Z</updated>}, "it was updated with its newest entry";
+    like $entries[0],
+      qr{<title>#10 Fix &lt;thing&gt; \(1 show stopper, 2 code, 1 for the contributor\)</title>},
+      "an entry's title has the counts, show stoppers first, without GitHub's merge conflict";
+    like $entries[0], qr{<link [^>]*href="https://example.org/pr/10.html"},
+      "it links the report page";
+    like $entries[0], qr{<published>2026-12-05T00:00:00Z</published>},
+      "it was published when the review was written";
+    like $entries[0], qr{<updated>2026-12-05T03:00:00Z</updated>},
+      "and updated when its last step changed the findings";
+    like $entries[0],
+qr{<content type="html">&lt;p&gt;&lt;strong&gt;1 show stopper&lt;/strong&gt;, 2 code, 1 for the contributor&lt;/p&gt;\n&lt;p&gt;Needs work\.&lt;/p&gt;},
+      "its content has the counts and the verdict";
+    like $entries[0],
+qr{commit &lt;a href=&#34;https://u/10/commits/new10&#34;&gt;new10&lt;/a&gt; &#38;middot; review after a push},
+      "and says that it reviews a push";
+    like $entries[2], qr{&#38;middot; first review&lt;/p&gt;}, "or the first push";
+    like $entries[1], qr{<title>#12 T12 \(no findings\)</title>},
+      "a review without findings says so";
+    like $entries[1],
+      qr{<content type="html">&lt;p&gt;No issues found\.&lt;/p&gt;\n&lt;p&gt;&lt;a },
+      "and has no verdict paragraph when the verdict is empty";
+
+    my $alice = $out->child(qw( authors alice.atom ))->slurp_raw;
+    is [ $alice =~ m{<id>tag:example.org,2026-12-22:pr/([^<]+)</id>}g ], [qw( 10/new10 10/old10 )],
+      "an author's feed has only their pull requests";
+    like $alice, qr{<title>LLM Reviews of Perl5 Pull Requests by \@alice</title>},
+      "and says whose they are";
+    my $carol = $out->child(qw( authors carol.atom ))->slurp_raw;
+    is [ $carol =~ m{<entry>}g ], [], "a review waiting for its second review is left out";
+    like $carol, qr{<feed }, "but the author still gets a feed, because the pages link it";
+
+    my $index_html = $out->child("index.html")->slurp_utf8;
+    like $index_html,
+qr{<link rel="alternate" type="application/atom\+xml" title="LLM reviews of all Perl5 pull requests" href="reviews.atom">},
+      "the index announces the feed of all reviews";
+    like $index_html, qr{New reviews come as an <a href="reviews.atom">Atom feed</a>},
+      "and links it under the title";
+    like $index_html, qr{id="hide-authors" .*?</select>\n<span id="author-feeds"></span>}s,
+      "the author filter has room for the feeds of the authors picked";
+    like $index_html,
+qr{\@alice</a> <span class="name">Name 10</span> \(<a class="feed" href="authors/alice.atom" title="LLM reviews of Perl5 pull requests by \@alice, as an Atom feed">feed</a>\)},
+      "cards link their author's feed";
+    my $page = $out->child(qw( pr 10.html ))->slurp_utf8;
+    like $page,
+qr{<link rel="alternate" [^>]*href="\.\./reviews.atom">\n<link rel="alternate" [^>]*title="LLM reviews of Perl5 pull requests by \@alice" href="\.\./authors/alice.atom">},
+      "report pages announce the feed of all reviews and the author's";
+    like $page, qr{\(<a class="feed" href="\.\./authors/alice.atom"}, "and link the author's";
+};
+
+sub review_twice ( $dir, $number, $sha ) {
+    my $meta = $dir->child( reviews => $number, $sha, "meta.json" );
+    write_json( $meta, { read_json($meta)->%*, review_twice => 1 } );
+    return;
+}
+
 subtest "expiry warnings show on every page and in status.json" => sub {
     my $dir = tempdir;
     my $out = tempdir;

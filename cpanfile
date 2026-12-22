@@ -10,6 +10,8 @@ requires 'HTML::Entities';
 requires 'Digest::SHA';
 requires 'IPC::Run';
 requires 'MCP';
+requires 'URI';
+requires 'XML::Atom::SimpleFeed';
 
 on test => sub {
     requires 'Test2::V0';

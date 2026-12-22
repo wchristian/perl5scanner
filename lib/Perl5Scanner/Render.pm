@@ -10,11 +10,15 @@ use HTML::Entities 'encode_entities';
 use List::Util qw( max min sum0 );
 use Path::Tiny 'path';
 use Text::Wrap ();
+use URI::Escape 'uri_escape';
+use XML::Atom::SimpleFeed;
 use Perl5Scanner::Expiry qw( expiry_items expiry_warnings );
 use Perl5Scanner::Files qw( read_json write_json now_iso );
 use Perl5Scanner::Review '%categories';
-use Perl5Scanner::Review::Merge 'shown_review';
+use Perl5Scanner::Review::Consolidate 'pending_consolidations';
+use Perl5Scanner::Review::Merge qw( shown_review pending_merges );
 use Perl5Scanner::Review::Platforms '@platform_tags';
+use Perl5Scanner::Review::Second 'pending_second_reviews';
 
 our @EXPORT_OK = qw( markdown_html count_findings collect_reports render_all );
 
@@ -27,12 +31,14 @@ Perl5Scanner::Render - turn reviews into the public report pages and the index
     my @reports = render_all($config);
 
 Writes C<pr/E<lt>numberE<gt>.html> for every reviewed pull request, plus
-C<index.html>, with a summary table and every report, C<index.json>, and
-C<status.json>, with the expiry dates from L<Perl5Scanner::Expiry>, into the
-output directory. Every page shows that module's warnings at the top. Review
-text is LLM output, so it is rendered by CommonMark, which drops raw HTML and
-unsafe links, and every page carries a Content-Security-Policy that allows no
-script but the page's own one, by its hash. That script filters and sorts, and
+C<index.html>, with a summary table and every report, C<index.json>,
+C<status.json>, with the expiry dates from L<Perl5Scanner::Expiry>, and Atom
+feeds of finished reviews, C<reviews.atom> for all pull requests and
+C<authors/E<lt>loginE<gt>.atom> for each author's, into the output directory.
+Every page shows that module's warnings at the top. Review text is LLM output,
+so it is rendered by CommonMark, which drops raw HTML and unsafe links, and
+every page carries a Content-Security-Policy that allows no script but the
+page's own one, by its hash. That script filters and sorts, and
 on the index fills the pipeline panel from C<pipeline.json>, which
 L<Perl5Scanner::Pipeline> writes; the policy lets it load files from the same
 site only.
@@ -148,10 +154,11 @@ sub collect_reports ($config) {
 sub add_conflict_finding ($revision) {
     unshift $revision->{review}{findings}->@*,
       {
-        category => "stopper",
-        severity => "high",
-        checked  => 1,
-        text     => "GitHub reports a merge conflict with blead. This finding comes from GitHub,"
+        category    => "stopper",
+        severity    => "high",
+        checked     => 1,
+        from_github => 1,
+        text        => "GitHub reports a merge conflict with blead. This finding comes from GitHub,"
           . " not from the review, and goes away once GitHub no longer reports the conflict.",
       };
     $revision->{counts} = count_findings( $revision->{review} );
@@ -174,6 +181,8 @@ sub revision ($dir) {
     my $meta   = read_json( $dir->child("meta.json"), {} );
     my $review = shown_review($dir);
     return {
+        dir         => "$dir",
+        finished_at => finished_at( $dir, $meta ),
         sha         => $dir->basename,
         status      => $meta->{status}      // "reviewed",
         reviewed_at => $meta->{reviewed_at} // "",
@@ -191,6 +200,14 @@ sub revision ($dir) {
     };
 }
 
+# The time of the last step that changed the shown findings.
+sub finished_at ( $dir, $meta ) {
+    my @times = grep defined, $meta->{reviewed_at},
+      read_json( $dir->child("merge.json"),       {} )->{merged_at},
+      read_json( $dir->child("consolidate.json"), {} )->{consolidated_at};
+    return ( sort @times )[-1];
+}
+
 sub render_all ($config) {
     my $out     = path( $config->{out_dir} );
     my @reports = collect_reports($config);
@@ -203,6 +220,7 @@ sub render_all ($config) {
     write_json( $out->child("index.json"), [ map index_row($_), @reports ] );
     write_json( $out->child("status.json"),
         { updated_at => now_iso(), expiries => [ expiry_items($config) ] } );
+    write_feeds( $config, $out, @reports );
     return @reports;
 }
 
@@ -326,6 +344,8 @@ my $style = <<~'END';
     .controls label { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); cursor: pointer; user-select: none; font-size: 13px; }
     .controls input { margin: 0; }
     #to-bottom { margin-left: auto; }
+    #author-feeds { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
+    #author-feeds:empty { display: none; }
     .controls button, .controls select { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: inherit; cursor: pointer; }
     .controls button:hover, .controls select:hover { border-color: currentColor; }
     .controls button[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); color: var(--bg); }
@@ -432,6 +452,7 @@ my $script = <<~'END';
         const openOnly = document.querySelector("#open-only")?.checked;
         const picked = id => [...(document.querySelector(id)?.selectedOptions ?? [])].map(option => option.value);
         const shownAuthors = picked("#show-authors"), hiddenAuthors = picked("#hide-authors");
+        document.querySelector("#author-feeds")?.replaceChildren(...shownAuthors.map(authorFeed));
         // A pull request shows while at least one of its categories is on, like
         // with the platform tags; one without findings has the category "none".
         const hiddenCats = new Set([...document.querySelectorAll("button[data-hide][aria-pressed=true]")].map(b => b.dataset.hide));
@@ -459,6 +480,13 @@ my $script = <<~'END';
     const isHidden = button => button.getAttribute("aria-pressed") === "true";
     const platformButtons = group => [...document.querySelectorAll("button[data-plat]")]
         .filter(b => !group || group.split(" ").includes(b.dataset.plat));
+    const authorFeed = login => {
+        const link = document.createElement("a");
+        link.href = `authors/${encodeURIComponent(login)}.atom`;
+        link.title = `LLM reviews of Perl5 pull requests by @${login}, as an Atom feed`;
+        link.textContent = `feed of @${login}`;
+        return link;
+    };
     document.addEventListener("change", apply);
     // Only the index loads Tom Select. Picked authors show as their login alone,
     // while the list shows the name and count too.
@@ -708,6 +736,7 @@ sub page ( $title, $body, %options ) {
     my $styles = join "", map "<style>$_</style>\n",
       $options{pickers} ? ( $tom_select_style, $picker_style ) : ();
     my $script_tags = join "\n", map "<script>$_</script>", @scripts;
+    my $feed_links  = join "",   map feed_link_tag( $_->@* ), ( $options{feeds} // [] )->@*;
     return <<~"END";
     <!DOCTYPE html>
     <html lang="en">
@@ -717,7 +746,7 @@ sub page ( $title, $body, %options ) {
     <meta http-equiv="Content-Security-Policy" content="$csp">
     <meta name="robots" content="noindex">
     <title>${\ h($title) }</title>
-    <style>$style</style>
+    $feed_links<style>$style</style>
     $styles<noscript><style>.controls { display: none; } table.summary th { cursor: auto; }</style></noscript>
     </head>
     <body>
@@ -728,6 +757,11 @@ sub page ( $title, $body, %options ) {
     </body>
     </html>
     END
+}
+
+sub feed_link_tag ( $title, $href ) {
+    return qq(<link rel="alternate" type="application/atom+xml")
+      . qq( title="${\ h($title) }" href="${\ h($href) }">\n);
 }
 
 sub expiry_html ($config) {
@@ -844,6 +878,7 @@ sub report_filters (@reports) {
     <select id="hide-authors" multiple placeholder="hide authors&hellip;" aria-label="hide pull requests by these authors">
     $options
     </select>
+    <span id="author-feeds"></span>
     $open_only
     </div>
     ${\ platform_filters(@reports) }<div class="controls">
@@ -915,7 +950,8 @@ sub card ( $report, $on_index ) {
     my $blead = $latest->{blead_sha} ? ", blead at " . h( substr $latest->{blead_sha}, 0, 10 ) : "";
     my $omitted = ( $report->{omitted_files} // [] )->@*;
     my $without = $omitted ? ", without $omitted files from CPAN or generated" : "";
-    my $meta    = join " &middot; ", grep length, author_html($report),
+    my $meta    = join " &middot; ", grep length,
+      author_html($report) . author_feed_html( $report, $on_index ? "" : "../" ),
       ( $report->{created_at} ? "opened " . opened($report) : "" ), size($report);
     my $verdict =
       length( $review->{verdict} // "" )
@@ -942,6 +978,13 @@ sub card ( $report, $on_index ) {
     ${\ impact_html( $latest->{impact} ) }${\ platforms_html( $latest->{platforms} ) }${\ findings_html( $latest ) }
     $end
     END
+}
+
+sub author_feed_html ( $report, $root ) {
+    return "" if not $report->{author};
+    my ( $title, $href ) = author_feed( $root, $report )->@*;
+    return qq{ (<a class="feed" href="${\ h($href) }"}
+      . qq{ title="${\ h($title) }, as an Atom feed">feed</a>)};
 }
 
 sub commit_link ( $report, $sha ) {
@@ -1052,13 +1095,23 @@ sub finding_html ($finding) {
 
 sub report_page ( $config, $cost, $report ) {
     my $title = "#$report->{number}: " . ( $report->{title} // "" );
-    return page( "Perl5 PR $title", <<~"END" );
+    my @feeds = ( all_reviews_feed("../"), $report->{author} ? author_feed( "../", $report ) : () );
+    return page( "Perl5 PR $title", <<~"END", feeds => \@feeds );
     <p class="sub"><a href="../index.html">&larr; all reports</a></p>
     <h1>LLM Review of Perl5 Pull Request #$report->{number}</h1>
     ${\ intro( $config, "../", $cost, $report->{revisions}[0] ) }
     ${\ finding_filters() }
     ${\ card( $report, 0 ) }
     END
+}
+
+sub all_reviews_feed ($root) { [ "LLM reviews of all Perl5 pull requests", "${root}reviews.atom" ] }
+
+sub author_feed ( $root, $report ) {
+    return [
+        "LLM reviews of Perl5 pull requests by \@$report->{author}",
+        $root . author_feed_path( $report->{author} )
+    ];
 }
 
 sub index_page ( $config, $cost, @reports ) {
@@ -1072,9 +1125,12 @@ sub index_page ( $config, $cost, @reports ) {
       map "$_->[0]: $_->[1]", @impact_scale;
     my $platform_title = "the platforms or compilers a change is limited to, or all;&#10;"
       . "a question mark: it might break there;&#10;a dashed outline: perl5's CI doesn't build there";
-    return page( "LLM Reviews of Perl5 Pull Requests", <<~"END", pickers => 1 );
+    my @feeds = ( all_reviews_feed("") );
+    return page( "LLM Reviews of Perl5 Pull Requests", <<~"END", pickers => 1, feeds => \@feeds );
     <h1>LLM Reviews of Perl5 Pull Requests</h1>
-    <p class="sub">Updated ${\ display_time( now_iso() ) }. Also as <a href="index.json">JSON</a>.</p>
+    <p class="sub">Updated ${\ display_time( now_iso() ) }. Also as <a href="index.json">JSON</a>.
+    New reviews come as an <a href="reviews.atom">Atom feed</a>, and as one per author, linked next to
+    their name.</p>
     ${\ stats_html( $config, @reports ) }
     <section class="pipeline" id="pipeline">
     <h2>Pipeline</h2>
@@ -1309,6 +1365,115 @@ sub count_cell ( $category, $count ) {
     my $class = $category eq "stopper" ? "n stop" : "n";
     return
       qq(<td class="$class" data-sort="$count"><span class="count $category">$count</span></td>);
+}
+
+my $feed_size = 50;
+
+# Writes an empty feed for authors without finished reviews too, because their
+# cards link to it.
+sub write_feeds ( $config, $out, @reports ) {
+    my @entries = sort { $b->{updated} cmp $a->{updated} } feed_entries( $config, @reports );
+    $out->child("reviews.atom")->spew_raw( feed_xml( $config, undef, @entries ) );
+    $out->child("authors")->mkpath;
+    my %seen;
+    for my $login ( grep !$seen{$_}++, grep defined, map $_->{author}, @reports ) {
+        my @own = grep $_->{author} eq $login, @entries;
+        $out->child( authors => "$login.atom" )->spew_raw( feed_xml( $config, $login, @own ) );
+    }
+    return;
+}
+
+# A review counts as finished once no step that changes its findings is still
+# to come: the second review, the merge and the consolidation. Steps that failed
+# for good don't hold it back, because they no longer count as pending.
+sub feed_entries ( $config, @reports ) {
+    my %unfinished = map +( "$_->{dir}" => 1 ), pending_second_reviews($config),
+      pending_merges($config), pending_consolidations($config);
+    return map report_entries( $config, $_, \%unfinished ), @reports;
+}
+
+sub report_entries ( $config, $report, $unfinished ) {
+    my $first = $report->{revisions}[-1];
+    return map feed_entry( $config, $report, $_, $_ != $first ),
+      grep +( $_->{status} eq "reviewed" and $_->{finished_at} and not $unfinished->{ $_->{dir} } ),
+      $report->{revisions}->@*;
+}
+
+# Leaves out the merge conflict finding that the render adds, because GitHub's
+# conflict state comes and goes without a new review, and would change an entry
+# without changing its time.
+sub feed_entry ( $config, $report, $revision, $after_push ) {
+    my ( $number, $sha ) = ( $report->{number}, $revision->{sha} );
+    my @findings   = grep !$_->{from_github}, $revision->{review}{findings}->@*;
+    my $counts     = count_findings( { findings => \@findings } );
+    my $report_url = "$config->{base_url}/pr/$number.html";
+    my $verdict    = $revision->{review}{verdict} // "";
+    my $content    = join "\n", "<p>${\ findings_count_html($counts) }</p>",
+      ( length $verdict ? "<p>${\ inline_html($verdict) }</p>" : () ),
+      qq(<p><a href="${\ h($report_url) }">Report page</a> &middot; commit)
+      . " ${\ commit_link( $report, $sha ) } &middot; "
+      . ( $after_push ? "review after a push" : "first review" ) . "</p>";
+    return {
+        author  => $report->{author},
+        updated => $revision->{finished_at},
+        fields  => [
+            title => feed_text(
+                "#$number " . ( $report->{title} // "" ) . " (${\ findings_count($counts) })"
+            ),
+            link      => $report_url,
+            id        => feed_id( $config, "pr/$number/$sha" ),
+            published => $revision->{reviewed_at},
+            updated   => $revision->{finished_at},
+            content   => { type => "html", content => $content },
+        ],
+    };
+}
+
+sub findings_count ($counts) { join( ", ", count_labels($counts) ) || "no findings" }
+
+sub findings_count_html ($counts) {
+    my @labels = count_labels($counts);
+    return "No issues found." if not @labels;
+
+    $labels[0] = "<strong>$labels[0]</strong>" if $counts->{stopper};
+    return join ", ", @labels;
+}
+
+# Lists the show stoppers first, because @category_order starts with them.
+sub count_labels ($counts)    #
+{ map count_label( $_, $counts->{$_} ), grep $counts->{$_}, @category_order }
+
+sub count_label ( $category, $count ) {
+    my $label = $categories{$category};
+    $label .= "s" if $category eq "stopper" and $count > 1;
+    return "$count $label";
+}
+
+sub feed_xml ( $config, $login, @entries ) {
+    my $title = "LLM Reviews of Perl5 Pull Requests" . ( $login ? " by \@$login" : "" );
+    my $file  = $login ? author_feed_path($login) : "reviews.atom";
+    my $feed  = XML::Atom::SimpleFeed->new(
+        title   => feed_text($title),
+        link    => "$config->{base_url}/",
+        link    => { rel => "self", href => "$config->{base_url}/$file" },
+        id      => feed_id( $config, $login ? "authors/${\ uri_escape($login) }" : "reviews" ),
+        updated => @entries ? $entries[0]{updated} : now_iso(),
+        author  => { name => "perl5scanner", uri => $config->{code_url} },
+    );
+    $feed->add_entry( $_->{fields}->@* ) for grep defined, @entries[ 0 .. $feed_size - 1 ];
+    return $feed->as_string;
+}
+
+# Marks plain text as such, because XML::Atom::SimpleFeed takes a string as HTML.
+sub feed_text ($text) { +{ type => "text", content => $text } }
+
+sub author_feed_path ($login) { "authors/${\ uri_escape($login) }.atom" }
+
+# Makes tag URIs (RFC 4151) with the site's host, because Atom ids must never
+# change, and the URLs of the pages could.
+sub feed_id ( $config, $name ) {
+    my ($host) = $config->{base_url} =~ m{\A\w+://([^/:]+)};
+    return "tag:$host,2026-12-22:$name";
 }
 
 1;
