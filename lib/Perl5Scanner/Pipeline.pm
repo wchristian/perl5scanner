@@ -9,6 +9,7 @@ use Perl5Scanner::Files qw( read_json write_json now_iso iso_time iso_epoch );
 use Perl5Scanner::Review qw( pending_reviews review_capacity );
 use Perl5Scanner::Review::Impact 'pending_impacts';
 use Perl5Scanner::Review::Merge 'pending_merges';
+use Perl5Scanner::Review::Consolidate 'pending_consolidations';
 use Perl5Scanner::Review::Platforms 'pending_platforms';
 use Perl5Scanner::Review::Second 'pending_second_reviews';
 
@@ -29,12 +30,13 @@ Perl5Scanner::Pipeline - what the pipeline is doing, for the status panel on the
 
 Returns a hashref with C<run> (the phase file that C<deploy/run> writes into
 the state directory), C<github_check> (written by C<bin/fetch>),
-C<reviews_running> (each with C<kind>, C<review>, C<second>, C<merge>, C<impact> or
-C<platforms>, number, sha, title, C<started_at> and, for reviews, C<eta>), C<waiting>
-(revisions queued but not being reviewed), C<reviewed_once>, C<unmerged>, C<unrated>
-and C<untagged> (reviewed revisions that still need a second review, whose two
-reviews weren't merged, that have no impact rating, or no platform tags, not
-counting one being worked on),
+C<reviews_running> (each with C<kind>, C<review>, C<second>, C<merge>,
+C<consolidate>, C<impact> or C<platforms>, number, sha, title, C<started_at> and,
+for reviews, C<eta>), C<waiting> (revisions queued but not being reviewed),
+C<reviewed_once>, C<unmerged>, C<unconsolidated>, C<unrated> and C<untagged>
+(reviewed revisions that still need a second review, whose two reviews weren't
+merged, that still need to be consolidated with the previous head's report, that
+have no impact rating, or no platform tags, not counting one being worked on),
 C<review_limit> (C<max_reviews_per_day>, without any boost),
 C<reviews_left> (boost included) and C<next_review_slot_at> (see
 L<Perl5Scanner::Review/review_capacity>),
@@ -57,11 +59,12 @@ sub pipeline_status ($config) {
         run              => $run,
         github_check     => read_json( $state_dir->child("fetch.json") ),
         reviews_running  => \@running,
-        waiting          => unstarted( review    => \@running, pending_reviews($config) ),
-        reviewed_once    => unstarted( second    => \@running, pending_second_reviews($config) ),
-        unmerged         => unstarted( merge     => \@running, pending_merges($config) ),
-        unrated          => unstarted( impact    => \@running, pending_impacts($config) ),
-        untagged         => unstarted( platforms => \@running, pending_platforms($config) ),
+        waiting          => unstarted( review      => \@running, pending_reviews($config) ),
+        reviewed_once    => unstarted( second      => \@running, pending_second_reviews($config) ),
+        unmerged         => unstarted( merge       => \@running, pending_merges($config) ),
+        unconsolidated   => unstarted( consolidate => \@running, pending_consolidations($config) ),
+        unrated          => unstarted( impact      => \@running, pending_impacts($config) ),
+        untagged         => unstarted( platforms   => \@running, pending_platforms($config) ),
         review_limit           => $config->{max_reviews_per_day},
         reviews_left           => $capacity->{left} + $capacity->{boost_left},
         next_review_slot_at    => $capacity->{next_slot_at},
@@ -111,17 +114,18 @@ sub duration ($meta) {
 }
 
 my %kind_of_file = (
-    "meta.json"      => "review",
-    "second.json"    => "second",
-    "merge.json"     => "merge",
-    "impact.json"    => "impact",
-    "platforms.json" => "platforms",
+    "meta.json"        => "review",
+    "second.json"      => "second",
+    "merge.json"       => "merge",
+    "consolidate.json" => "consolidate",
+    "impact.json"      => "impact",
+    "platforms.json"   => "platforms",
 );
 
 sub running_reviews ( $state_dir, $typical ) {
     my @running;
     for my $file ( map revision_files( $state_dir, $_ ),
-        qw( meta.json second.json merge.json impact.json platforms.json ) )
+        qw( meta.json second.json merge.json consolidate.json impact.json platforms.json ) )
     {
         my $meta = read_json($file);
         next if ( $meta->{status} // "" ) ne "running";

@@ -32,6 +32,7 @@ my %config_defaults = (
     base_url                 => "http://localhost",
     prompt                   => "/opt/perl5scanner/prompt.md",
     merge_prompt             => "/opt/perl5scanner/merge-prompt.md",
+    consolidate_prompt       => "/opt/perl5scanner/consolidate-prompt.md",
     impact_prompt            => "/opt/perl5scanner/impact-prompt.md",
     platform_prompt          => "/opt/perl5scanner/platform-prompt.md",
     claude_settings          => "/opt/perl5scanner/deploy/claude-settings.json",

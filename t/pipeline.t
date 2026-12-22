@@ -96,6 +96,7 @@ subtest "a run in its review step" => sub {
     is $status->{untagged},             3, "or without platform tags";
     is $status->{reviewed_once},        0, "older reviews get no second one";
     is $status->{unmerged},             0, "and no merge";
+    is $status->{unconsolidated},       0, "or consolidation";
 };
 
 subtest "a running second review" => sub {
@@ -121,6 +122,15 @@ subtest "a running merge" => sub {
     is $status->{unmerged}, 0, "doesn't count as one to merge";
     $dir->child("merge.json")->remove;
     $dir->child("second.json")->remove;
+};
+
+subtest "a running consolidation" => sub {
+    my $record = $state->child(qw( reviews 9 zzz consolidate.json ));
+    write_json( $record,
+        { status => "running", last_attempt_at => "2026-12-10T13:03:00Z", attempts => 1 } );
+    is [ pipeline_status($config)->{reviews_running}[1]->@{qw( kind number eta )} ],
+      [ "consolidate", 9, undef ];
+    $record->remove;
 };
 
 subtest "a running impact rating" => sub {

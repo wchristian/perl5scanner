@@ -8,6 +8,7 @@ use Perl5Scanner 'config_from_env';
 use Perl5Scanner::Review qw( pending_reviews review_capacity review_entry );
 use Perl5Scanner::Review::Second qw( pending_second_reviews review_again );
 use Perl5Scanner::Review::Merge qw( pending_merges merge_reviews );
+use Perl5Scanner::Review::Consolidate qw( pending_consolidations consolidate_reviews );
 use Perl5Scanner::Review::Impact qw( pending_impacts assess_impact );
 use Perl5Scanner::Review::Platforms qw( pending_platforms tag_platforms );
 
@@ -33,6 +34,9 @@ needs it:
 =over
 
 =item * merge the two reviews of a revision (see L<Perl5Scanner::Review::Merge>)
+
+=item * keep the findings of the previous head's report that a push didn't fix (see
+L<Perl5Scanner::Review::Consolidate>)
 
 =item * review a revision a second time (see L<Perl5Scanner::Review::Second>)
 
@@ -69,6 +73,15 @@ if ($unmerged) {
     printf "merged the reviews of #%s %s: %s%s\n", $unmerged->{number}, $unmerged->{dir}->basename,
       $merged->{findings} ? $merged->{findings}->@* . " findings" : $merged->{status},
       cost( $merged->{cost_usd} );
+    exit;
+}
+my ($unconsolidated) = pending_consolidations($config);
+if ($unconsolidated) {
+    my $record = consolidate_reviews( $config, $unconsolidated );
+    printf "consolidated #%s %s with %s: %s%s\n", $unconsolidated->{number},
+      $unconsolidated->{dir}->basename, $unconsolidated->{previous}->basename,
+      $record->{findings} ? $record->{findings}->@* . " findings" : $record->{status},
+      cost( $record->{cost_usd} );
     exit;
 }
 my ($reviewed_once) = pending_second_reviews($config);

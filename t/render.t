@@ -119,10 +119,12 @@ subtest "pages and the index" => sub {
       "the prompt page shows the prompt as rendered Markdown";
     like $prompt_page, qr/&quot;Read\(\.\/pr\.md\)&quot;/, "and the permissions, escaped";
     like $prompt_page, qr/<h2>The Merge<\/h2>.*<p>Two reviewers independently/s, "the merge prompt";
+    like $prompt_page, qr/<h2>The Consolidation<\/h2>.*<p>A pull request to perl5, the Perl 5/s,
+      "the consolidation prompt";
     like $prompt_page, qr/<h2>The Impact Rating<\/h2>.*<p>You are rating a pull request/s,
       "and the impact prompt";
     is [ $prompt_page =~ m{<a href="[^"]+/commits/main/([\w-]+\.md)">}g ],
-      [qw( prompt.md merge-prompt.md impact-prompt.md platform-prompt.md )],
+      [qw( prompt.md merge-prompt.md consolidate-prompt.md impact-prompt.md platform-prompt.md )],
       "each with a link to its history";
     like $prompt_page, qr/<h2>The Platform Tags<\/h2>.*<p>You are tagging a pull request/s,
       "the platform prompt comes last";
@@ -539,10 +541,11 @@ done_testing;
 
 sub repo_files () {
     return (
-        prompt          => "$FindBin::Bin/../prompt.md",
-        claude_settings => "$FindBin::Bin/../deploy/claude-settings.json",
-        merge_prompt    => "$FindBin::Bin/../merge-prompt.md",
-        impact_prompt   => "$FindBin::Bin/../impact-prompt.md",
-        platform_prompt => "$FindBin::Bin/../platform-prompt.md",
+        prompt             => "$FindBin::Bin/../prompt.md",
+        claude_settings    => "$FindBin::Bin/../deploy/claude-settings.json",
+        merge_prompt       => "$FindBin::Bin/../merge-prompt.md",
+        consolidate_prompt => "$FindBin::Bin/../consolidate-prompt.md",
+        impact_prompt      => "$FindBin::Bin/../impact-prompt.md",
+        platform_prompt    => "$FindBin::Bin/../platform-prompt.md",
     );
 }

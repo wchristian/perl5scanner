@@ -9,7 +9,7 @@ use Perl5Scanner::Review
 use Perl5Scanner::Review::Filter 'filtered_review';
 use Perl5Scanner::Review::FollowUp qw( pending_follow_ups run_follow_up );
 
-our @EXPORT_OK = qw( pending_merges merge_reviews parse_merge shown_review );
+our @EXPORT_OK = qw( pending_merges merge_reviews parse_merge shown_review labelled_report );
 
 =head1 NAME
 
@@ -65,7 +65,7 @@ my %entry_fields = (
 sub merge_reviews ( $config, $pending ) {
     my ( $first, $second ) = map read_json( $pending->{dir}->child("$_.json") )->{findings},
       qw( review second );
-    my $reports = report( A => $first->@* ) . report( B => $second->@* );
+    my $reports = labelled_report( A => $first->@* ) . labelled_report( B => $second->@* );
     my @labels  = ( labels( A => $first->@* ), labels( B => $second->@* ) );
     return run_follow_up(
         $config, $pending->{dir},
@@ -78,7 +78,17 @@ sub merge_reviews ( $config, $pending ) {
     );
 }
 
-sub report ( $letter, @findings ) {
+=head2 labelled_report
+
+    my $text = labelled_report( A => $review->{findings}->@* );
+
+Returns the findings as a Markdown report for a prompt, titled "Report A", with
+each finding under a heading that has its label (C<A1>, C<A2> and so on), its
+category and its severity.
+
+=cut
+
+sub labelled_report ( $letter, @findings ) {
     my @labels   = labels( $letter, @findings );
     my @sections = map section( $labels[$_], $findings[$_] ), 0 .. $#findings;
     return join "", "# Report $letter\n\n", @sections ? @sections : "No findings.\n\n";
@@ -126,13 +136,17 @@ sub has_status ($entry) { defined $is_shown{ $entry->{status} // "" } }
 
     my $review = shown_review($dir);
 
-Returns the review to publish for a revision's directory: the merged one, or the
-first one as long as there is no merged one. Older reviews, which weren't merged,
-come without the findings that L<a filter|Perl5Scanner::Review::Filter> dropped.
+Returns the review to publish for a revision's directory: the consolidated one (see
+L<Perl5Scanner::Review::Consolidate>), the merged one as long as there is no
+consolidated one, or the first one as long as there is no merged one. Older reviews,
+which weren't merged, come without the findings that
+L<a filter|Perl5Scanner::Review::Filter> dropped.
 
 =cut
 
 sub shown_review ($dir) {
+    my $consolidated = read_json( $dir->child("consolidate.json"), {} );
+    return { $consolidated->%{qw( summary verdict findings )} } if $consolidated->{findings};
     my $merged = read_json( $dir->child("merge.json"), {} );
     return { $merged->%{qw( summary verdict findings )} } if $merged->{findings};
     return filtered_review( read_json( $dir->child("review.json") ),

@@ -206,7 +206,8 @@ sub render_all ($config) {
     return @reports;
 }
 
-my @run_records = qw( meta.json second.json merge.json filter.json impact.json platforms.json );
+my @run_records =
+  qw( meta.json second.json merge.json consolidate.json filter.json impact.json platforms.json );
 
 # Adds up the API-price cost that Claude Code reports for each run. A record
 # keeps only its last attempt's cost, so retried runs count once.
@@ -570,7 +571,7 @@ my $script = <<~'END';
             return element;
         };
         const inTime = date => hinted(`in ${span(date - Date.now())}`, fullTime(date));
-        const kinds = { review: "Reviewing", second: "Second review", merge: "Merging", impact: "Rating impact", platforms: "Tagging" };
+        const kinds = { review: "Reviewing", second: "Second review", merge: "Merging", consolidate: "Consolidating", impact: "Rating impact", platforms: "Tagging" };
         const show = () => {
             if (!status) return;
             const run = status.run, check = status.github_check, typical = status.typical_review_seconds * 1000;
@@ -604,6 +605,8 @@ my $script = <<~'END';
                 items.push(item("Second review", `${status.reviewed_once} to do`, "after the first ones"));
             if (status.unmerged)
                 items.push(item("Merge", `${status.unmerged} to merge`, "after the second review"));
+            if (status.unconsolidated)
+                items.push(item("Consolidation", `${status.unconsolidated} to do`, "after the merge, for pushes to reviewed pull requests"));
             if (status.unrated)
                 items.push(item("Impact", `${status.unrated} to rate`, "after the merge"));
             if (status.untagged)
@@ -752,10 +755,12 @@ sub intro ( $config, $root, $cost, @revisions ) {
     discussion and diff, with read access to a checkout of blead. They may be wrong, and nothing in them is
     a requirement of the Perl project: use them or ignore them as you see fit.</p>
     <p><strong>Prompt</strong> Every push is reviewed twice from the same prompt. A second prompt checks the
-    findings of both reviews and merges them into one, a third one rates the impact, and a fourth one tags
-    the platforms. A new report shows the first review until the merged one is ready, and older ones, up to
-    2026-12-20, come from a single review. The prompts are shown in full, together with what Claude Code
-    is allowed to read, on the <a href="${root}prompt.html">prompt page</a>.</p>
+    findings of both reviews and merges them into one. After a push to a reviewed pull request, a third one
+    checks the findings of the previous report against the new code and keeps those that are still there.
+    Two more rate the impact and tag the platforms. A new report shows the first review until the merged
+    one is ready, and older ones, up to 2026-12-20, come from a single review. The prompts are shown in
+    full, together with what Claude Code is allowed to read, on the
+    <a href="${root}prompt.html">prompt page</a>.</p>
     <p><strong>Coverage</strong> Every open pull request is reviewed, drafts included, and again after
     each push that changes its diff. Pushes to reviewed pull requests come first, the longest waiting
     first, then new pull requests, the newest first. At most $config->{max_reviews_per_day} pushes
@@ -1127,13 +1132,14 @@ sub platform_specific ($report)      #
 { grep $_ ne "all", ( $report->{revisions}[0]{platforms}{platforms} // [] )->@* }
 
 sub prompt_page ($config) {
-    my $prompt    = markdown_html( path( $config->{prompt} )->slurp_utf8 );
-    my $merge     = markdown_html( path( $config->{merge_prompt} )->slurp_utf8 );
-    my $impact    = markdown_html( path( $config->{impact_prompt} )->slurp_utf8 );
-    my $platforms = markdown_html( path( $config->{platform_prompt} )->slurp_utf8 );
-    my $settings  = h( path( $config->{claude_settings} )->slurp_utf8 );
-    my $code      = h( $config->{code_url} );
-    my $model     = h( $config->{model} );
+    my $prompt      = markdown_html( path( $config->{prompt} )->slurp_utf8 );
+    my $merge       = markdown_html( path( $config->{merge_prompt} )->slurp_utf8 );
+    my $consolidate = markdown_html( path( $config->{consolidate_prompt} )->slurp_utf8 );
+    my $impact      = markdown_html( path( $config->{impact_prompt} )->slurp_utf8 );
+    my $platforms   = markdown_html( path( $config->{platform_prompt} )->slurp_utf8 );
+    my $settings    = h( path( $config->{claude_settings} )->slurp_utf8 );
+    my $code        = h( $config->{code_url} );
+    my $model       = h( $config->{model} );
     return page( "The Prompt Behind the Perl5 PR Reviews", <<~"END" );
     <p class="sub"><a href="index.html">&larr; all reports</a></p>
     <h1>The Prompt Behind the Reviews</h1>
@@ -1175,15 +1181,27 @@ sub prompt_page ($config) {
     <div class="prompt-text">
     $merge
     </div>
+    <h2>The Consolidation</h2>
+    <p>Each push is reviewed from scratch, so a problem that the report of the previous push named can be
+    missing from the new one although the push didn't fix it. So after a push to a reviewed pull request,
+    Claude Code runs again with this prompt, in a directory that also holds the previous push's diff as
+    <code>previous.diff</code>. It checks each finding of the previous report against the new code. The
+    findings that are still there and that the new review doesn't name are added to the new report.
+    <code>{{reports}}</code> is replaced by the new findings, labelled N1, N2 and so on, and the previous
+    ones, labelled P1, P2 and so on, and <code>{{previous_sha}}</code> by the previous push's commit.
+    <a href="$code/commits/main/consolidate-prompt.md">Its history</a> is on GitHub.</p>
+    <div class="prompt-text">
+    $consolidate
+    </div>
     <h2>The Impact Rating</h2>
-    <p>Next, Claude Code runs a fourth time, with the same settings but this prompt, and rates how much Perl
+    <p>Next, Claude Code runs again, with the same settings but this prompt, and rates how much Perl
     users would care about the pull request.
     <a href="$code/commits/main/impact-prompt.md">Its history</a> is on GitHub.</p>
     <div class="prompt-text">
     $impact
     </div>
     <h2>The Platform Tags</h2>
-    <p>Last, Claude Code runs a fifth time, with the same settings but this prompt, and tags the platforms
+    <p>Last, Claude Code runs once more, with the same settings but this prompt, and tags the platforms
     that the change is limited to and those it might break. Which platforms perl5's CI builds on doesn't
     come from Claude: it is fixed in the code that renders the pages.
     <a href="$code/commits/main/platform-prompt.md">Its history</a> is on GitHub.</p>
