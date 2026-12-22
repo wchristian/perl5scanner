@@ -654,12 +654,12 @@ my $script = <<~'END';
         const size = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
         const spaceItem = () => {
             const change = space.bytes_per_day, full = space.full_at && new Date(space.full_at);
-            const estimate = space.estimate_from ? `The first estimate comes in ${span(new Date(space.estimate_from) - Date.now())}.`
+            const estimate = space.estimate_from ? `The first estimate comes on ${fullTime(new Date(space.estimate_from))}.`
                 : Math.abs(change) < 5e5 ? "It isn't changing."
                 : change > 0 ? `It gains ${size(change)} a day.`
                 : `It loses ${size(-change)} a day, and is full ${full ? `around ${fullTime(full)}` : "in more than 10 years"}.`;
             const left = hinted(full ? span(full - Date.now()) : "\u267e\ufe0f",
-                `Space has ${size(space.free_bytes).replace(" GB", "")} of ${size(space.size_bytes)} left.\n${estimate}\nMeasured ${ago(space.measured_at)}.`);
+                `Space has ${size(space.free_bytes).replace(" GB", "")} of ${size(space.size_bytes)} left.\n${estimate}\nMeasured on ${fullTime(new Date(space.measured_at))}.`);
             return item("Spacetime Left", left, "", full && full - Date.now() < 30 * 86400000 || space.free_bytes < space.size_bytes / 10);
         };
         // A run fetches before each review, and after its last review renders,
@@ -690,7 +690,12 @@ my $script = <<~'END';
             if (was.nodeType === Node.TEXT_NODE && now.nodeType === Node.TEXT_NODE) return void (was.data = now.data);
             if (was.nodeName !== now.nodeName || was.childNodes.length !== now.childNodes.length) return was.replaceWith(now);
             for (const name of was.getAttributeNames()) if (!now.hasAttribute(name)) was.removeAttribute(name);
-            for (const name of now.getAttributeNames()) was.setAttribute(name, now.getAttribute(name));
+            for (const name of now.getAttributeNames()) {
+                // Leaves the hover text alone while it is shown, because browsers
+                // hide it and show it again when it is set.
+                if (name === "title" && was.matches(":hover")) continue;
+                was.setAttribute(name, now.getAttribute(name));
+            }
             [...now.childNodes].forEach((node, i) => patch(was.childNodes[i], node));
         };
         const showSpace = () => { if (space) sync(pipeline.querySelector("ul.space"), [spaceItem()]); };
