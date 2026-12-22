@@ -322,12 +322,11 @@ my $style = <<~'END';
     .intro.banner { columns: 3 19em; column-gap: 32px; }
     .banner { background: var(--banner); border-color: var(--banner-line); }
     .source { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--test); border-radius: 10px; padding: 12px 20px; margin-bottom: 20px; }
-    .pipeline { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 20px; margin-bottom: 20px; font-size: 14px; }
+    .pipeline { display: grid; grid-template-columns: repeat(auto-fit, minmax(22em, 1fr)); gap: 8px 40px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 20px; margin-bottom: 20px; font-size: 14px; }
     .pipeline h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 4px; }
-    .pipeline-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(22em, 1fr)); gap: 0 40px; }
     .pipeline ul { list-style: none; padding: 0; margin: 0; }
     .pipeline li { margin: 2px 0; font-variant-numeric: tabular-nums; display: flex; gap: .45em; white-space: nowrap; }
-    .pipeline li strong { min-width: 6.5em; }
+    .pipeline li strong { min-width: 7em; }
     .pipeline li .detail { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     .pipeline li .detail::before { content: "\2014"; margin: 0 .5em 0 .15em; opacity: .6; }
     .pipeline li .title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -608,23 +607,23 @@ my $script = <<~'END';
         const show = () => {
             if (!status) return;
             const run = status.run, check = status.github_check, typical = status.typical_review_seconds * 1000;
-            const github = [item("Time now", clock(new Date()), `${utcClock(new Date())} UTC`)], items = [];
+            const schedule = [item("Time now", clock(new Date()), `${utcClock(new Date())} UTC`)], items = [];
             // Every scheduled run rewrites pipeline.json, so a file older than
             // three runs means the pipeline stopped or can't write, for example
             // because the disk is full, and the other lines are outdated.
             if (Date.now() - new Date(status.generated_at) > 3 * status.schedule_minutes * 60000)
-                items.push(item("Status", `updated ${ago(status.generated_at)}`, "pipeline may be stuck", true));
-            if (!check) github.push(item("GitHub", "not checked yet"));
-            else if (check.ok) github.push(item("GitHub", `checked ${ago(check.at)}`, `${check.queued} new`));
-            else github.push(item("GitHub", `check failed ${ago(check.at)}`, check.error, true));
+                schedule.push(item("Status", `updated ${ago(status.generated_at)}`, "pipeline may be stuck", true));
+            if (!check) schedule.push(item("GitHub", "not checked yet"));
+            else if (check.ok) schedule.push(item("GitHub", `checked ${ago(check.at)}`, `${check.queued} new`));
+            else schedule.push(item("GitHub", `check failed ${ago(check.at)}`, check.error, true));
             if (run.state === "running") {
-                github.push(item("Next check", nextCheckWhileRunning(run.phase)));
-                items.push(item("Run", `${run.phase} step`, `started ${ago(run.run_started_at)}`));
+                schedule.push(item("Run", `${run.phase} step`, `started ${ago(run.run_started_at)}`));
+                schedule.push(item("Next check", nextCheckWhileRunning(run.phase)));
             } else {
                 const next = nextTick(Date.now());
-                github.push(item("Next check", `in ${span(next - Date.now())}`, clock(next)));
                 if (run.finished_at && run.result !== "ok")
-                    items.push(item("Last run", `FAILED ${ago(run.finished_at)}`, "", true));
+                    schedule.push(item("Last run", `FAILED ${ago(run.finished_at)}`, "", true));
+                schedule.push(item("Next check", `in ${span(next - Date.now())}`, clock(next)));
             }
             for (const review of status.reviews_running) {
                 const eta = review.eta ? new Date(review.eta) : null, late = eta && eta < Date.now();
@@ -646,7 +645,7 @@ my $script = <<~'END';
                 items.push(item("Platforms", `${status.untagged} to tag`, "after the impact"));
             if (status.last_review)
                 items.push(item("Last review", `#${status.last_review.number}`, ago(status.last_review.reviewed_at)));
-            sync(pipeline.querySelector("ul.github"), github);
+            sync(pipeline.querySelector("ul.schedule"), schedule);
             sync(pipeline.querySelector("ul.work"), items);
             if (status.disk_space) sync(pipeline.querySelector("ul.space"), spaceItems(status.disk_space));
         };
@@ -659,7 +658,6 @@ my $script = <<~'END';
                 : change < 0 ? [infinity, `more than 10 years at ${size(-change)} a day`]
                 : [infinity, "not filling up"];
             return [
-                item("Spacetime Left", ""),
                 item("Time", ...time, full && full - Date.now() < 30 * 86400000),
                 item("Space", size(space.free_bytes), `of ${size(space.size_bytes)}`, space.free_bytes < space.size_bytes / 10),
             ];
@@ -1153,11 +1151,17 @@ sub index_page ( $config, $cost, @reports ) {
     their name.</p>
     ${\ stats_html( $config, @reports ) }
     <section class="pipeline" id="pipeline">
+    <div>
     <h2>Pipeline</h2>
-    <div class="pipeline-columns">
-    <ul class="github"><li>Live status in <a href="pipeline.json">pipeline.json</a></li></ul>
-    <ul class="work"></ul>
+    <ul class="schedule"><li>Live status in <a href="pipeline.json">pipeline.json</a></li></ul>
+    </div>
+    <div>
+    <h2>Spacetime Left</h2>
     <ul class="space"></ul>
+    </div>
+    <div>
+    <h2>Reviews</h2>
+    <ul class="work"></ul>
     </div>
     </section>
     ${\ intro( $config, "", $cost, map $_->{revisions}[0], @reports ) }
