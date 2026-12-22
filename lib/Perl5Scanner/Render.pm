@@ -697,6 +697,7 @@ my $picker_style = <<~'END';
     .controls .ts-wrapper.plugin-remove_button .item .remove:hover { background: none; color: inherit; }
     .controls .ts-dropdown { font-size: 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); margin-top: 4px; }
     .controls .ts-dropdown .active { background: color-mix(in srgb, var(--line) 70%, transparent); color: inherit; }
+    .controls .ts-dropdown [data-selectable] .highlight { background: none; font-weight: bold; }
     END
 
 sub page ( $title, $body, %options ) {
