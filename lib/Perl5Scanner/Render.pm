@@ -322,11 +322,14 @@ my $style = <<~'END';
     .intro.banner { columns: 3 19em; column-gap: 32px; }
     .banner { background: var(--banner); border-color: var(--banner-line); }
     .source { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--test); border-radius: 10px; padding: 12px 20px; margin-bottom: 20px; }
-    .pipeline { display: grid; grid-template-columns: repeat(auto-fit, minmax(22em, 1fr)); gap: 8px 40px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 20px; margin-bottom: 20px; font-size: 14px; }
+    .pipeline { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 20px; margin-bottom: 20px; font-size: 14px; }
     .pipeline h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 4px; }
+    .pipeline-columns { display: flex; flex-wrap: wrap; gap: 0 32px; }
+    .pipeline-columns > ul { flex: 0 1 max(22em, calc((100% - 64px) / 3)); min-width: 0; }
+    .pipeline-columns > div { flex: 1 1 22em; min-width: 0; }
     .pipeline ul { list-style: none; padding: 0; margin: 0; }
     .pipeline li { margin: 2px 0; font-variant-numeric: tabular-nums; display: flex; gap: .45em; white-space: nowrap; }
-    .pipeline li strong { min-width: 7em; }
+    .pipeline li strong { min-width: 7.5em; }
     .pipeline li .detail { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     .pipeline li .detail::before { content: "\2014"; margin: 0 .5em 0 .15em; opacity: .6; }
     .pipeline li .title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -655,11 +658,9 @@ my $script = <<~'END';
                 : Math.abs(change) < 5e5 ? "It isn't changing."
                 : change > 0 ? `It gains ${size(change)} a day.`
                 : `It loses ${size(-change)} a day, and is full ${full ? `around ${fullTime(full)}` : "in more than 10 years"}.`;
-            const li = document.createElement("li");
-            li.append(hinted(full ? span(full - Date.now()) : "\u267e\ufe0f",
-                `Space has ${size(space.free_bytes).replace(" GB", "")} of ${size(space.size_bytes)} left.\n${estimate}\nMeasured ${ago(space.measured_at)}.`));
-            if (full && full - Date.now() < 30 * 86400000 || space.free_bytes < space.size_bytes / 10) li.className = "warn";
-            return li;
+            const left = hinted(full ? span(full - Date.now()) : "\u267e\ufe0f",
+                `Space has ${size(space.free_bytes).replace(" GB", "")} of ${size(space.size_bytes)} left.\n${estimate}\nMeasured ${ago(space.measured_at)}.`);
+            return item("Spacetime Left", left, "", full && full - Date.now() < 30 * 86400000 || space.free_bytes < space.size_bytes / 10);
         };
         // A run fetches before each review, and after its last review renders,
         // posts and ends, so in those steps the next check comes at the latest
@@ -1154,17 +1155,13 @@ sub index_page ( $config, $cost, @reports ) {
     their name.</p>
     ${\ stats_html( $config, @reports ) }
     <section class="pipeline" id="pipeline">
-    <div>
     <h2>Pipeline</h2>
+    <div class="pipeline-columns">
     <ul class="schedule"><li>Live status in <a href="pipeline.json">pipeline.json</a></li></ul>
-    </div>
     <div>
-    <h2>Spacetime Left</h2>
     <ul class="space"></ul>
-    </div>
-    <div>
-    <h2>Reviews</h2>
     <ul class="work"></ul>
+    </div>
     </div>
     </section>
     ${\ intro( $config, "", $cost, map $_->{revisions}[0], @reports ) }
