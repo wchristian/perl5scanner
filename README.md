@@ -27,6 +27,7 @@ State is kept in `/var/lib/perl5scanner` inside the chroot:
 | `perl5` | p5post | checkout of blead with full history and tags (about 400 MB), for the reviewer to read |
 | `perl5-prs.git` | p5post | blobless clone of perl5, for diffs too large for GitHub or `max_diff_bytes` |
 | `reviews/<number>/<sha>/` | p5review | `pr.md`, `pr.diff`, `commits.diff`, `issues.md`, `review.json`, `meta.json`, `claude.json`, `second.json`, `second-claude.json`, `merge.json`, `merge-claude.json`, `consolidate.json`, `consolidate-claude.json`, `impact.json`, `impact-claude.json`, `platforms.json`, `platforms-claude.json`; older ones have `filter.json` instead of the second review and the merge |
+| `disk-space.json` | p5post | the free disk space, measured once an hour, for the pipeline panel's estimate of when the drive is full |
 | `posted.json` | p5post | what post did per pull request |
 
 The pages go to `/out` in the chroot, a bind mount of the web server's document root.
@@ -41,7 +42,7 @@ The review prompt is [prompt.md](prompt.md), the merge prompt [merge-prompt.md](
 
 On a Debian host with a 64-bit kernel, as root:
 
-1. Create the chroot with debootstrap (`--variant=minbase`) and install `ca-certificates curl git libcommonmark-perl libpithub-perl libcpanel-json-xs-perl libpath-tiny-perl libfeature-compat-try-perl libstrictures-perl libmu-perl perl-openssl-defaults libmojolicious-perl libcryptx-perl libipc-run-perl liburi-perl libxml-atom-simplefeed-perl cpanminus make`. Then install [MCP](https://metacpan.org/dist/MCP) from CPAN: `cpanm --notest MCP` installs its pure-Perl dependencies and then stops, because MCP asks for CryptX 0.087 and Debian trixie has 0.085, which works for the stdio server. So install MCP itself from the unpacked tarball that cpanm left in `~/.cpanm/latest-build` with `perl Makefile.PL && make install`.
+1. Create the chroot with debootstrap (`--variant=minbase`) and install `ca-certificates curl git libcommonmark-perl libpithub-perl libcpanel-json-xs-perl libpath-tiny-perl libfeature-compat-try-perl libstrictures-perl libmu-perl perl-openssl-defaults libmojolicious-perl libcryptx-perl libipc-run-perl liburi-perl libxml-atom-simplefeed-perl libfilesys-df-perl libstatistics-linefit-perl cpanminus make`. Then install [MCP](https://metacpan.org/dist/MCP) from CPAN: `cpanm --notest MCP` installs its pure-Perl dependencies and then stops, because MCP asks for CryptX 0.087 and Debian trixie has 0.085, which works for the stdio server. So install MCP itself from the unpacked tarball that cpanm left in `~/.cpanm/latest-build` with `perl Makefile.PL && make install`.
 2. In the chroot, create the users `p5review` (2101) and `p5post` (2102), and install Claude Code as `p5review` with Anthropic's installer.
 3. Clone this repository to `/opt/perl5scanner` in the chroot as root, so that nobody else can write to it, because root on the host runs `deploy/run` from there. To update, run `git -C /opt/perl5scanner pull` in the chroot while holding `/run/lock/p5review.lock`, so that no pipeline run starts halfway through.
 4. Write `/etc/perl5scanner.json` in the chroot.

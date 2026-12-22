@@ -8,6 +8,8 @@ requires 'Path::Tiny';
 requires 'Feature::Compat::Try';
 requires 'HTML::Entities';
 requires 'Digest::SHA';
+requires 'Filesys::Df';
+requires 'Statistics::LineFit';
 requires 'IPC::Run';
 requires 'MCP';
 requires 'URI';

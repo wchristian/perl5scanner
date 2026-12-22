@@ -6,6 +6,7 @@ use Exporter 'import';
 use List::Util 'min';
 use Path::Tiny 'path';
 use Perl5Scanner::Files qw( read_json write_json now_iso iso_time iso_epoch );
+use Perl5Scanner::Pipeline::DiskSpace qw( record_disk_space disk_space );
 use Perl5Scanner::Review qw( pending_reviews review_capacity );
 use Perl5Scanner::Review::Impact 'pending_impacts';
 use Perl5Scanner::Review::Merge 'pending_merges';
@@ -42,7 +43,8 @@ C<reviews_left> (boost included) and C<next_review_slot_at> (see
 L<Perl5Scanner::Review/review_capacity>),
 C<typical_review_seconds> (the median of the last 30 finished reviews),
 C<last_review> (number and C<reviewed_at> of the newest finished review, or
-undef) and C<schedule_minutes>.
+undef), C<disk_space> (see L<Perl5Scanner::Pipeline::DiskSpace/disk_space>) and
+C<schedule_minutes>.
 
 =cut
 
@@ -70,6 +72,7 @@ sub pipeline_status ($config) {
         next_review_slot_at    => $capacity->{next_slot_at},
         typical_review_seconds => $typical,
         last_review            => last_review($state_dir),
+        disk_space             => disk_space($config),
     };
 }
 
@@ -152,11 +155,15 @@ sub running_reviews ( $state_dir, $typical ) {
 
     write_pipeline_status($config);
 
-Writes L</pipeline_status> to C<pipeline.json> in the output directory.
+Records the free disk space, and writes L</pipeline_status> to C<pipeline.json> in
+the output directory.
 
 =cut
 
-sub write_pipeline_status ($config)    #
-{ write_json( path( $config->{out_dir} )->child("pipeline.json"), pipeline_status($config) ) }
+sub write_pipeline_status ($config) {
+    record_disk_space($config);
+    write_json( path( $config->{out_dir} )->child("pipeline.json"), pipeline_status($config) );
+    return;
+}
 
 1;

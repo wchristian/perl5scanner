@@ -648,6 +648,20 @@ my $script = <<~'END';
                 items.push(item("Last review", `#${status.last_review.number}`, ago(status.last_review.reviewed_at)));
             sync(pipeline.querySelector("ul.github"), github);
             sync(pipeline.querySelector("ul.work"), items);
+            if (status.disk_space) sync(pipeline.querySelector("ul.space"), spaceItems(status.disk_space));
+        };
+        const size = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
+        const spaceItems = space => {
+            const change = space.bytes_per_day, full = space.full_at && new Date(space.full_at);
+            const time = space.estimate_from ? ["measuring", ["first estimate ", inTime(new Date(space.estimate_from))]]
+                : full ? [hinted(span(full - Date.now()), fullTime(full)), `at ${size(-change)} a day`]
+                : change < 0 ? ["more than 10 years", `at ${size(-change)} a day`]
+                : ["unlimited", "not filling up"];
+            return [
+                item("Time-Space Left", ""),
+                item("Time", ...time, full && full - Date.now() < 30 * 86400000),
+                item("Space", size(space.free_bytes), `of ${size(space.size_bytes)}`, space.free_bytes < space.size_bytes / 10),
+            ];
         };
         // A run fetches before each review, and after its last review renders,
         // posts and ends, so in those steps the next check comes at the latest
@@ -1142,6 +1156,7 @@ sub index_page ( $config, $cost, @reports ) {
     <div class="pipeline-columns">
     <ul class="github"><li>Live status in <a href="pipeline.json">pipeline.json</a></li></ul>
     <ul class="work"></ul>
+    <ul class="space"></ul>
     </div>
     </section>
     ${\ intro( $config, "", $cost, map $_->{revisions}[0], @reports ) }

@@ -38,6 +38,7 @@ subtest "an idle pipeline with no history" => sub {
     is $status->{typical_review_seconds}, undef;
     is $status->{last_review},            undef;
     is $status->{schedule_minutes},       15;
+    ok $status->{disk_space}{free_bytes} > 0, "the free disk space";
     is [ $status->@{qw( review_limit reviews_left next_review_slot_at )} ], [ 3, 3, undef ],
       "the review limit, all of it free";
 };
@@ -184,6 +185,8 @@ subtest "a stale running marker outside the review step is not shown" => sub {
 subtest "write_pipeline_status publishes pipeline.json" => sub {
     write_pipeline_status($config);
     is read_json( $out->child("pipeline.json") )->{waiting}, 3;
+    is scalar read_json( $state->child("disk-space.json") )->@*, 1,
+      "and records the free disk space";
 };
 
 done_testing;
