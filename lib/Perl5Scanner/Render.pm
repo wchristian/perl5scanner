@@ -1460,9 +1460,15 @@ sub feed_xml ( $config, $login, @entries ) {
         updated => @entries ? $entries[0]{updated} : now_iso(),
         author  => { name => "perl5scanner", uri => $config->{code_url} },
     );
-    $feed->add_entry( $_->{fields}->@* ) for grep defined, @entries[ 0 .. $feed_size - 1 ];
+    $feed->add_entry( fresh_copy( $_->{fields}->@* ) )
+      for grep defined, @entries[ 0 .. $feed_size - 1 ];
     return $feed->as_string;
 }
+
+# Gives XML::Atom::SimpleFeed copies of an entry's fields, because it escapes
+# the strings it gets in place, and its encoding step then empties them, so an
+# entry would come out blank in the second feed that has it.
+sub fresh_copy (@fields) { map +( ref ? +{ $_->%* } : $_ ), @fields }
 
 # Marks plain text as such, because XML::Atom::SimpleFeed takes a string as HTML.
 sub feed_text ($text) { +{ type => "text", content => $text } }

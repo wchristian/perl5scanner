@@ -588,6 +588,9 @@ qr{commit &lt;a href=&#34;https://u/10/commits/new10&#34;&gt;new10&lt;/a&gt; &#3
     my $alice = $out->child(qw( authors alice.atom ))->slurp_raw;
     is [ $alice =~ m{<id>tag:example.org,2026-12-22:pr/([^<]+)</id>}g ], [qw( 10/new10 10/old10 )],
       "an author's feed has only their pull requests";
+    like $alice,
+      qr{<title>#10 Fix &lt;thing&gt; \(1 show stopper,.*<content type="html">&lt;p&gt;}s,
+      "with the same title and content as in the feed of all reviews";
     like $alice, qr{<title>LLM Reviews of Perl5 Pull Requests by \@alice</title>},
       "and says whose they are";
     my $carol = $out->child(qw( authors carol.atom ))->slurp_raw;
