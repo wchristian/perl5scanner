@@ -5,6 +5,7 @@ use experimental qw( signatures postderef );
 use Exporter 'import';
 use Feature::Compat::Try;
 use Cpanel::JSON::XS qw( decode_json encode_json );
+use Encode 'encode_utf8';
 use Path::Tiny 'path';
 use List::Util 'max';
 use POSIX ();
@@ -12,7 +13,8 @@ use Perl5Scanner::Files qw( read_json write_json now_iso iso_time iso_epoch );
 
 our @EXPORT_OK =
   qw( pending_reviews review_capacity review_entry pr_markdown issues_markdown parse_review
-  fill_prompt checkout_values review_schema run_in_dir main_model %categories %finding_fields );
+  fill_prompt claude_command checkout_values review_schema run_in_dir main_model
+  %categories %finding_fields );
 
 =head1 NAME
 
@@ -193,19 +195,8 @@ sub review_entry ( $config, $pending, %options ) {
     $dir->child("issues.md")->spew_utf8( issues_markdown( $pull, $config->{max_issue_chars} ) )
       if ( $pull->{issues} // [] )->@*;
     my $output = $dir->child("claude.json");
-    my $exit   = run_in_dir(
-        $dir, $output,
-        "timeout",
-        $config->{review_timeout},
-        "claude", "-p",
-        fill_prompt( $config->{prompt}, %checkout ),
-        "--model"         => $config->{model},
-        "--output-format" => "json",
-        "--settings"      => $config->{claude_settings},
-        "--mcp-config"    => $config->{claude_mcp_config},
-        "--json-schema"   => encode_json( review_schema() ),
-        "--strict-mcp-config",
-    );
+    my $prompt = fill_prompt( $config->{prompt}, %checkout );
+    my $exit   = run_in_dir( $dir, $output, claude_command( $config, $prompt, review_schema() ) );
     record_result( $dir, $meta, $exit, $output );
     write_json( $dir->child("meta.json"), $meta );
     return $meta;
@@ -249,6 +240,27 @@ placeholders, or C<unknown> where there is none.
 
 sub fill_prompt ( $file, %values )    #
 { path($file)->slurp_utf8 =~ s/\{\{(\w+)\}\}/$values{$1} \/\/ "unknown"/ger }
+
+=head2 claude_command
+
+    my $exit = run_in_dir( $dir, $output, claude_command( $config, $prompt, $schema ) );
+
+Returns the command that has Claude Code answer the prompt in the shape of the
+given JSON schema, with the model, settings and time limit from the configuration.
+
+=cut
+
+sub claude_command ( $config, $prompt, $schema ) {
+    return (
+        "timeout", $config->{review_timeout}, "claude", "-p", encode_utf8($prompt),
+        "--model"         => $config->{model},
+        "--output-format" => "json",
+        "--settings"      => $config->{claude_settings},
+        "--mcp-config"    => $config->{claude_mcp_config},
+        "--json-schema"   => encode_json($schema),
+        "--strict-mcp-config",
+    );
+}
 
 =head2 review_schema
 

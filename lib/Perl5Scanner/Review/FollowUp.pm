@@ -4,11 +4,10 @@ use experimental qw( signatures postderef );
 
 use Exporter 'import';
 use Feature::Compat::Try;
-use Cpanel::JSON::XS qw( decode_json encode_json );
-use Encode 'encode_utf8';
+use Cpanel::JSON::XS 'decode_json';
 use Path::Tiny 'path';
 use Perl5Scanner::Files qw( read_json write_json now_iso );
-use Perl5Scanner::Review qw( run_in_dir main_model pr_markdown );
+use Perl5Scanner::Review qw( claude_command run_in_dir main_model pr_markdown );
 
 our @EXPORT_OK = qw( pending_follow_ups run_follow_up write_missing_pr_markdown );
 
@@ -74,16 +73,8 @@ sub run_follow_up ( $config, $dir, %run ) {
     $record->@{qw( status last_attempt_at )} = ( "running", now_iso() );
     write_json( $file, $record );
     my $output = $dir->child("$run{name}-claude.json");
-    my $exit   = run_in_dir(
-        $run{run_dir} // $dir, $output, "timeout", $config->{review_timeout}, "claude", "-p",
-        encode_utf8( $run{prompt} ),
-        "--model"         => $config->{model},
-        "--output-format" => "json",
-        "--settings"      => $config->{claude_settings},
-        "--mcp-config"    => $config->{claude_mcp_config},
-        "--json-schema"   => encode_json( $run{schema} ),
-        "--strict-mcp-config",
-    );
+    my $exit   = run_in_dir( $run{run_dir} // $dir,
+        $output, claude_command( $config, $run{prompt}, $run{schema} ) );
     record_answer( $record, $exit, $output, %run );
     write_json( $file, $record );
     return $record;
