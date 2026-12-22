@@ -575,6 +575,11 @@ my $script = <<~'END';
             if (!status) return;
             const run = status.run, check = status.github_check, typical = status.typical_review_seconds * 1000;
             const github = [item("Time now", clock(new Date()), `${utcClock(new Date())} UTC`)], items = [];
+            // Every scheduled run rewrites pipeline.json, so a file older than
+            // three runs means the pipeline stopped or can't write, for example
+            // because the disk is full, and the other lines are outdated.
+            if (Date.now() - new Date(status.generated_at) > 3 * status.schedule_minutes * 60000)
+                items.push(item("Status", `updated ${ago(status.generated_at)}`, "pipeline may be stuck", true));
             if (!check) github.push(item("GitHub", "not checked yet"));
             else if (check.ok) github.push(item("GitHub", `checked ${ago(check.at)}`, `${check.queued} new`));
             else github.push(item("GitHub", `check failed ${ago(check.at)}`, check.error, true));
