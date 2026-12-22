@@ -27,7 +27,7 @@ State is kept in `/var/lib/perl5scanner` inside the chroot:
 | `perl5` | p5post | checkout of blead with full history and tags (about 400 MB), for the reviewer to read |
 | `perl5-prs.git` | p5post | blobless clone of perl5, for diffs too large for GitHub or `max_diff_bytes` |
 | `reviews/<number>/<sha>/` | p5review | `pr.md`, `pr.diff`, `commits.diff`, `issues.md`, `review.json`, `meta.json`, `claude.json`, `second.json`, `second-claude.json`, `merge.json`, `merge-claude.json`, `consolidate.json`, `consolidate-claude.json`, `impact.json`, `impact-claude.json`, `platforms.json`, `platforms-claude.json`; older ones have `filter.json` instead of the second review and the merge |
-| `disk-space.json` | p5post | the free disk space, measured once an hour, for the pipeline panel's estimate of when the drive is full |
+| `disk-space.json` | p5post | the free disk space, measured once a minute at first and at growing intervals of up to six hours later, for the pipeline panel's estimate of when the drive is full |
 | `posted.json` | p5post | what post did per pull request |
 
 The pages go to `/out` in the chroot, a bind mount of the web server's document root.
@@ -50,7 +50,7 @@ On a Debian host with a 64-bit kernel, as root:
 6. Create the document root (`/var/www/p5review`), owned by uid 2102, and add the vhost from [deploy/lighttpd.conf](deploy/lighttpd.conf).
 7. Install [deploy/cron](deploy/cron) as `/etc/cron.d/p5review`.
 
-`deploy/run` mounts what the chroot needs (`/proc`, `/dev`, the document root) and runs the four steps in order, each as its user, under a lock.
+`deploy/run` mounts what the chroot needs (`/proc`, `/dev`, the document root) and runs the four steps in order, each as its user, under a lock. `deploy/disk-space` runs every minute without that lock, so that the drive is also measured during long runs, and decides by itself whether a measurement is due.
 
 After a change to the prompts, [deploy/redo-open](deploy/redo-open) reviews all open pull requests again, next to the normal runs.
 

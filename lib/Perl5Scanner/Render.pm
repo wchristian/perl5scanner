@@ -569,7 +569,7 @@ my $script = <<~'END';
     const fullTime = date => date.toLocaleString([], { dateStyle: "long", timeStyle: "short", hourCycle: "h23" });
     const pipeline = document.querySelector("#pipeline");
     if (pipeline) {
-        let status;
+        let status, space;
         const clock = date => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
         const utcClock = date => date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" });
         const span = ms => {
@@ -647,20 +647,19 @@ my $script = <<~'END';
                 items.push(item("Last review", `#${status.last_review.number}`, ago(status.last_review.reviewed_at)));
             sync(pipeline.querySelector("ul.schedule"), schedule);
             sync(pipeline.querySelector("ul.work"), items);
-            if (status.disk_space) sync(pipeline.querySelector("ul.space"), spaceItems(status.disk_space));
         };
         const size = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
-        const spaceItems = space => {
+        const spaceItem = () => {
             const change = space.bytes_per_day, full = space.full_at && new Date(space.full_at);
-            const infinity = "\u267e\ufe0f";
-            const time = space.estimate_from ? [infinity, ["first estimate ", inTime(new Date(space.estimate_from))]]
-                : full ? [hinted(span(full - Date.now()), fullTime(full)), `at ${size(-change)} a day`]
-                : change < 0 ? [infinity, `more than 10 years at ${size(-change)} a day`]
-                : [infinity, "not filling up"];
-            return [
-                item("Time", ...time, full && full - Date.now() < 30 * 86400000),
-                item("Space", size(space.free_bytes), `of ${size(space.size_bytes)}`, space.free_bytes < space.size_bytes / 10),
-            ];
+            const estimate = space.estimate_from ? `The first estimate comes in ${span(new Date(space.estimate_from) - Date.now())}.`
+                : Math.abs(change) < 5e5 ? "It isn't changing."
+                : change > 0 ? `It gains ${size(change)} a day.`
+                : `It loses ${size(-change)} a day, and is full ${full ? `around ${fullTime(full)}` : "in more than 10 years"}.`;
+            const li = document.createElement("li");
+            li.append(hinted(full ? span(full - Date.now()) : "\u267e\ufe0f",
+                `Space has ${size(space.free_bytes).replace(" GB", "")} of ${size(space.size_bytes)} left.\n${estimate}\nMeasured ${ago(space.measured_at)}.`));
+            if (full && full - Date.now() < 30 * 86400000 || space.free_bytes < space.size_bytes / 10) li.className = "warn";
+            return li;
         };
         // A run fetches before each review, and after its last review renders,
         // posts and ends, so in those steps the next check comes at the latest
@@ -693,11 +692,15 @@ my $script = <<~'END';
             for (const name of now.getAttributeNames()) was.setAttribute(name, now.getAttribute(name));
             [...now.childNodes].forEach((node, i) => patch(was.childNodes[i], node));
         };
-        const load = () => fetch("pipeline.json", { cache: "no-store" })
-            .then(response => response.json()).then(data => { status = data; show(); }).catch(() => {});
-        load();
-        setInterval(load, 20000);
-        setInterval(show, 1000);
+        const showSpace = () => { if (space) sync(pipeline.querySelector("ul.space"), [spaceItem()]); };
+        const load = (file, use) => fetch(file, { cache: "no-store" }).then(response => response.json()).then(use).catch(() => {});
+        const loadStatus = () => load("pipeline.json", data => { status = data; show(); });
+        const loadSpace = () => load("disk-space.json", data => { space = data; showSpace(); });
+        loadStatus();
+        loadSpace();
+        setInterval(loadStatus, 20000);
+        setInterval(loadSpace, 60000);
+        setInterval(() => { show(); showSpace(); }, 1000);
     }
     const relative = iso => {
         const minutes = Math.round((Date.now() - new Date(iso)) / 60000), hours = Math.round(minutes / 60);

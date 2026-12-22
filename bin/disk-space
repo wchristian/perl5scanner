@@ -1,0 +1,24 @@
+#!/usr/bin/perl
+use strictures 2;
+use experimental qw( signatures postderef );
+
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use Perl5Scanner 'config_from_env';
+use Perl5Scanner::Pipeline::DiskSpace 'track_disk_space';
+
+=head1 NAME
+
+disk-space - measure the free disk space, for the estimate on the index of when the drive is full
+
+=head1 SYNOPSIS
+
+    bin/disk-space
+
+Run as the user that owns the output directory. F<deploy/disk-space> calls it
+every minute, and it does nothing unless a measurement is due. Prints nothing
+unless something fails.
+
+=cut
+
+track_disk_space( config_from_env() );

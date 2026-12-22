@@ -1,2 +1,3 @@
 # /etc/cron.d/p5review on the host
 */5 * * * * root /srv/p5review/root/opt/perl5scanner/deploy/run
+* * * * * root /srv/p5review/root/opt/perl5scanner/deploy/disk-space

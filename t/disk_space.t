@@ -8,7 +8,7 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use Path::Tiny 'tempdir';
 use Perl5Scanner::Files qw( read_json write_json iso_time );
-use Perl5Scanner::Pipeline::DiskSpace qw( record_disk_space disk_space forecast );
+use Perl5Scanner::Pipeline::DiskSpace qw( track_disk_space measuring_interval forecast );
 
 my $START = 1_796_904_000;    # 2026-12-10T12:00:00Z
 
@@ -66,31 +66,81 @@ subtest "a drive that takes more than 10 years to fill has no date" => sub {
     is $forecast{full_at},    undef;
 };
 
-subtest "there is no estimate on the first day, only when it will come" => sub {
+subtest "many measurements at the start don't outweigh the few later ones" => sub {
+    my $free     = sub ($day) { $day < 1 ? 30 - $day : 29 - 0.1 * ( $day - 1 ) };
+    my @minutely = map +{
+        at         => iso_time( $START + $_ * 60 ),
+        free_bytes => int 1e9 * $free->( $_ / 1440 )
+      },
+      0 .. 1439;
+    my @six_hourly = map +{
+        at         => iso_time( $START + $_ * 21_600 ),
+        free_bytes => int 1e9 * $free->( $_ / 4 )
+      },
+      4 .. 60;
+    my %even = forecast( hourly( 15, $free ) );
+    my %got  = forecast( @minutely, @six_hourly );
+    is mb_per_day(%got), within( mb_per_day(%even), 5 ), "the same as with hourly measurements";
+};
+
+subtest "there is no estimate in the first hour, only when it will come" => sub {
     is { forecast( { at => iso_time($START), free_bytes => 1 } ) },
-      { estimate_from => "2026-12-11T12:00:00Z" };
+      { estimate_from => "2026-12-10T13:00:00Z" };
 };
 
-subtest "the free space is recorded once an hour and kept for 60 days" => sub {
+sub interval_after ($seconds)    #
+{ measuring_interval( map +{ at => iso_time( $START + $_ ) }, 0, $seconds ) }
+
+subtest "the time between measurements grows from a minute to six hours" => sub {
+    is interval_after(0),         60,     "the first measurement";
+    is interval_after(3600),      60,     "after an hour";
+    is interval_after(86_400),    1440,   "after a day";
+    is interval_after(1_296_000), 21_600, "after 15 days";
+    is interval_after(5_184_000), 21_600, "after 60 days";
+};
+
+# Runs track_disk_space with measurements made the given numbers of seconds ago.
+sub track (@ages) {
     my $dir     = tempdir;
-    my $config  = { state_dir => "$dir" };
-    my $file    = $dir->child("disk-space.json");
-    my @samples = map +{ at => iso_time( time - $_ ), free_bytes => 1e9 }, 61 * 86_400, 3700;
-    write_json( $file, \@samples );
-    record_disk_space($config);
-    record_disk_space($config);
-    my $recorded = read_json($file);
-    is scalar $recorded->@*, 2, "the oldest is gone, and the second call within the hour adds none";
-    is $recorded->[0], $samples[1];
-    ok $recorded->[1]{free_bytes} > 0;
+    my $config  = { state_dir => "$dir/state", out_dir => "$dir/out" };
+    my $file    = $dir->child( "state", "disk-space.json" );
+    my @samples = map +{ at => iso_time( time - $_ ), free_bytes => 1e9 }, @ages;
+    $file->parent->mkpath;
+    write_json( $file, \@samples ) if @samples;
+    track_disk_space($config);
+    return (
+        \@samples,
+        read_json( $file, [] ),
+        read_json( $dir->child( "out", "disk-space.json" ) )
+    );
+}
+
+subtest "the first measurement is recorded and published" => sub {
+    my ( undef, $recorded, $published ) = track();
+    is scalar $recorded->@*,      1;
+    is $published->{measured_at}, $recorded->[0]{at};
+    is $published->{free_bytes},  $recorded->[0]{free_bytes};
+    ok $published->{free_bytes} > 0;
+    ok $published->{size_bytes} >= $published->{free_bytes};
+    ok $published->{estimate_from};
 };
 
-subtest "disk_space works before anything is recorded" => sub {
-    my $dir   = tempdir;
-    my $space = disk_space( { state_dir => "$dir" } );
-    ok $space->{free_bytes} > 0;
-    ok $space->{size_bytes} >= $space->{free_bytes};
-    ok $space->{estimate_from};
+subtest "nothing happens before the next measurement is due" => sub {
+    my ( $before, $recorded, $published ) = track( 86_400, 600 );
+    is $recorded,  $before;
+    is $published, undef;
+};
+
+subtest "a measurement counts as due when cron starts a little early" => sub {
+    my ( undef, $recorded ) = track( 120, 59 );
+    is scalar $recorded->@*, 3;
+};
+
+subtest "measurements are kept for 60 days" => sub {
+    my ( $before, $recorded, $published ) = track( 61 * 86_400, 59 * 86_400, 30_000 );
+    is scalar $recorded->@*, 3, "the oldest is gone, and a new one is there";
+    is [ $recorded->@[ 0, 1 ] ], [ $before->@[ 1, 2 ] ];
+    ok exists $published->{bytes_per_day}, "the forecast is published, too";
 };
 
 done_testing;

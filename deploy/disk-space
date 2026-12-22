@@ -1,0 +1,31 @@
+#!/usr/bin/perl
+use strictures 2;
+use experimental qw( signatures postderef );
+
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use Perl5Scanner::Host 'run_in_chroot';
+
+=head1 NAME
+
+disk-space - run the perl5scanner disk space measurement inside the chroot
+
+=head1 SYNOPSIS
+
+    /srv/p5review/root/opt/perl5scanner/deploy/disk-space
+
+Run as root on the host, every minute from cron (see F<deploy/cron>). Runs
+F<bin/disk-space> as p5post, which decides whether a measurement is due. Does
+nothing until F<deploy/run> has mounted the document root into the chroot after a
+reboot. Like F<deploy/run>, it has to be owned by root.
+
+C<P5REVIEW_ROOT> overrides the chroot.
+
+=cut
+
+# cron's PATH lacks the sbin directories, where chroot lives
+$ENV{PATH} = "/usr/sbin:/usr/bin:/sbin:/bin";
+my $root = $ENV{P5REVIEW_ROOT} || "/srv/p5review/root";
+exit if system( "mountpoint", "-q", "$root/out" );
+my $status = run_in_chroot( $root, 2102, "/opt/perl5scanner/bin/disk-space" );
+die "bin/disk-space failed with exit status $status\n" if $status;
