@@ -47,7 +47,8 @@ sub add_review ( $dir, $number, $sha, $reviewed_at, $data ) {
         {
             status              => "reviewed",
             reviewed_at         => $reviewed_at,
-            model               => "opus",
+            model               => "claude-opus-5-5",
+            effort              => "medium",
             model_id            => "claude-opus-5-5",
             claude_code_version => "9.9.9",
             cost_usd            => 0.5,
@@ -117,7 +118,8 @@ subtest "pages and the index" => sub {
     my $prompt_page = $out->child("prompt.html")->slurp_utf8;
     like $prompt_page, qr/<p>You are reviewing a pull request to perl5/,
       "the prompt page shows the prompt as rendered Markdown";
-    like $prompt_page, qr/&quot;Read\(\.\/pr\.md\)&quot;/, "and the permissions, escaped";
+    like $prompt_page, qr/&quot;Read\(\.\/pr\.md\)&quot;/,          "and the permissions, escaped";
+    like $prompt_page, qr/--model claude-opus-5-5 --effort medium/, "and the model and effort";
     like $prompt_page, qr/<h2>The Merge<\/h2>.*<p>Two reviewers independently/s, "the merge prompt";
     like $prompt_page, qr/<h2>The Consolidation<\/h2>.*<p>A pull request to perl5, the Perl 5/s,
       "the consolidation prompt";
@@ -136,6 +138,8 @@ subtest "pages and the index" => sub {
     my $index = read_json( $out->child("index.json") );
     is [ map $_->{number}, $index->@* ], [ 2, 1 ], "newest pull request first";
     is [ $index->[0]->@{qw( head_sha author_name additions )} ], [ "ccc", "Name 2", 10 ];
+    is [ $index->[0]->@{qw( model_id effort claude_code )} ],
+      [ "claude-opus-5-5", "medium", "9.9.9" ], "index.json says what the review was done with";
     is $index->[0]{created_at}, "2026-11-02T08:00:00Z",
       "index.json says when a pull request was opened";
     is [ $index->[1]->@{qw( show_stoppers state )} ], [ 1, "merged" ];

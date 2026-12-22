@@ -16,6 +16,7 @@ $bin->child("claude")->spew_raw(<<~'END');
     #!/usr/bin/perl
     use strict;
     use warnings;
+    if ( "@ARGV" eq "--version" ) { print "9.9.9 (Claude Code)\n"; exit }
     exit 3 if $ENV{FAKE_CLAUDE_FAIL};
     open my $args, ">", "args.txt" or die;
     print $args join( "\n", @ARGV ), "\n";
@@ -78,6 +79,9 @@ subtest "tagging runs Claude Code in the review's directory" => sub {
     my $tags   = tag_platforms( $config, pending_platforms($config) );
     is [ $tags->@{qw( status platforms at_risk reason cost_usd attempts )} ],
       [ "tagged", [qw( windows msvc )], [], "Saw pr.md pr.diff", 0.1, 1 ];
+    is [ $tags->@{qw( model effort model_id claude_code_version )} ],
+      [ "claude-opus-5-5", "medium", "claude-opus-5-5", "9.9.9" ],
+      "its record says what it was done with";
     is read_json( $dir->child(qw( reviews 3 head3 platforms.json )) )->{platforms},
       [qw( windows msvc )];
     my $args = $dir->child(qw( reviews 3 head3 args.txt ))->slurp_utf8;

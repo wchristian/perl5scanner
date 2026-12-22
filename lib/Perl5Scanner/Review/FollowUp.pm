@@ -7,7 +7,7 @@ use Feature::Compat::Try;
 use Cpanel::JSON::XS 'decode_json';
 use Path::Tiny 'path';
 use Perl5Scanner::Files qw( read_json write_json now_iso );
-use Perl5Scanner::Review qw( claude_command run_in_dir main_model pr_markdown );
+use Perl5Scanner::Review qw( claude_command run_settings run_in_dir main_model pr_markdown );
 
 our @EXPORT_OK = qw( pending_follow_ups run_follow_up write_missing_pr_markdown );
 
@@ -21,8 +21,8 @@ Perl5Scanner::Review::FollowUp - Claude Code runs that work on a finished review
     my $record = run_follow_up( $config, $pending[0]{dir}, %run );
 
 A follow-up runs in the review's directory, with the review's settings, and
-records its attempts, status, cost, errors and result in C<E<lt>nameE<gt>.json>
-there. C<E<lt>nameE<gt>-claude.json> keeps the raw output.
+records its attempts, model, effort, Claude Code version, status, cost, errors and
+result in C<E<lt>nameE<gt>.json> there. C<E<lt>nameE<gt>-claude.json> keeps the raw output.
 
 =head2 pending_follow_ups
 
@@ -71,6 +71,7 @@ sub run_follow_up ( $config, $dir, %run ) {
     my $record = read_json( $file, {} );
     $record->{attempts}++;
     $record->@{qw( status last_attempt_at )} = ( "running", now_iso() );
+    $record->%* = ( $record->%*, run_settings($config) );
     write_json( $file, $record );
     my $output = $dir->child("$run{name}-claude.json");
     my $exit   = run_in_dir( $run{run_dir} // $dir,

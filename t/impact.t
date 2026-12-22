@@ -13,6 +13,7 @@ $bin->child("claude")->spew_raw(<<~'END');
     #!/usr/bin/perl
     use strict;
     use warnings;
+    if ( "@ARGV" eq "--version" ) { print "9.9.9 (Claude Code)\n"; exit }
     exit 3 if $ENV{FAKE_CLAUDE_FAIL};
     open my $args, ">", "args.txt" or die;
     print $args join( "\n", @ARGV ), "\n";
@@ -87,9 +88,14 @@ subtest "a rating runs Claude Code in the review's directory" => sub {
     my $impact = assess_impact( $config, pending_impacts($config) );
     is [ $impact->@{qw( status impact reason cost_usd model_id attempts )} ],
       [ "rated", 6, "Saw pr.md pr.diff", 0.1, "claude-opus-5-5", 1 ];
+    is [ $impact->@{qw( model effort model_id claude_code_version )} ],
+      [ "claude-opus-5-5", "medium", "claude-opus-5-5", "9.9.9" ],
+      "its record says what it was done with";
     is read_json( $dir->child(qw( reviews 3 head3 impact.json )) )->{impact}, 6;
     my $args = $dir->child(qw( reviews 3 head3 args.txt ))->slurp_utf8;
-    like $args, qr/^Rate it, see \/blead\.$/m,       "with the impact prompt";
+    like $args, qr/^Rate it, see \/blead\.$/m, "with the impact prompt";
+    like $args, qr/^--model\nclaude-opus-5-5\n--effort\nmedium$/m,
+      "and the review's model and effort";
     like $args, qr/^--settings\n\/settings\.json$/m, "and the review's settings";
     like $args, qr/^--strict-mcp-config$/m,          "and the review's git tool";
     like $args, qr/^--json-schema\n\{.*"impact"/m,   "and a schema for the answer";

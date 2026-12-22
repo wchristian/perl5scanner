@@ -112,7 +112,7 @@ sub count_findings ($review) {
 
 Returns one hashref per reviewed pull request, newest pull request first: its
 C<prs.json> data, size and author name from its queue entry, and C<revisions>,
-newest first, each with sha, status, timestamps, model, cost, blead commit,
+newest first, each with sha, status, timestamps, model, effort, cost, blead commit,
 review (see L<Perl5Scanner::Review::Merge/shown_review>) and counts. The newest revision of an
 open pull request that GitHub reports as conflicting gets a show stopper
 finding that says so. When an open pull request's head on GitHub isn't its
@@ -188,6 +188,7 @@ sub revision ($dir) {
         reviewed_at => $meta->{reviewed_at} // "",
         model       => $meta->{model}       // "",
         model_id    => $meta->{model_id},
+        effort      => $meta->{effort},
         claude_code => $meta->{claude_code_version},
         model_name  => model_name($meta),
         cost_usd    => $meta->{cost_usd},
@@ -258,6 +259,7 @@ sub index_row ($report) {
         newer_head      => $report->{newer_head},
         blead_sha       => $latest->{blead_sha},
         model_id        => $latest->{model_id},
+        effort          => $latest->{effort},
         claude_code     => $latest->{claude_code},
         status          => $latest->{status},
         counts          => $latest->{counts},
@@ -1197,6 +1199,7 @@ sub prompt_page ($config) {
     my $settings    = h( path( $config->{claude_settings} )->slurp_utf8 );
     my $code        = h( $config->{code_url} );
     my $model       = h( $config->{model} );
+    my $effort      = h( $config->{effort} );
     return page( "The Prompt Behind the Perl5 PR Reviews", <<~"END" );
     <p class="sub"><a href="index.html">&larr; all reports</a></p>
     <h1>The Prompt Behind the Reviews</h1>
@@ -1215,7 +1218,7 @@ sub prompt_page ($config) {
     $config->{max_linked_issues} of them, their reports and their discussions, those it fixes first.
     In the prompt, <code>{{blead_sha}}</code> and <code>{{checkout_dir}}</code> are replaced by the
     blead commit and the path of a read-only checkout of blead with its full history. The command is:</p>
-    <pre><code>timeout $config->{review_timeout} claude -p "&lt;the prompt&gt;" --model $model --output-format json --settings claude-settings.json --mcp-config claude-mcp.json --strict-mcp-config --json-schema "&lt;the schema&gt;"</code></pre>
+    <pre><code>timeout $config->{review_timeout} claude -p "&lt;the prompt&gt;" --model $model --effort $effort --output-format json --settings claude-settings.json --mcp-config claude-mcp.json --strict-mcp-config --json-schema "&lt;the schema&gt;"</code></pre>
     <p>The schema describes the JSON that the prompt asks for, so that Claude Code returns the answer in
     that shape. The answer is rendered with all HTML removed.</p>
     <h2>What Claude Code may do</h2>

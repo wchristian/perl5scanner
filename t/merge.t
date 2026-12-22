@@ -18,6 +18,7 @@ $bin->child("claude")->spew_raw(<<~'END');
     #!/usr/bin/perl
     use strict;
     use warnings;
+    if ( "@ARGV" eq "--version" ) { print "9.9.9 (Claude Code)\n"; exit }
     exit 3 if $ENV{FAKE_CLAUDE_FAIL};
     open my $args, ">", "args.txt" or die;
     print $args join( "\n", @ARGV ), "\n";
@@ -97,7 +98,10 @@ subtest "merging gives Claude both reports and publishes its answer" => sub {
     is shown_review($revision), $first, "the first review is shown until then";
     my $merged = merge_reviews( $config, pending_merges($config) );
     is [ $merged->@{qw( status cost_usd attempts )} ], [ "merged", 0.4, 1 ];
-    is read_json( $revision->child("merge.json") ),    $merged;
+    is [ $merged->@{qw( model effort model_id claude_code_version )} ],
+      [ "claude-opus-5-5", "medium", "claude-opus-5-5", "9.9.9" ],
+      "its record says what it was done with";
+    is read_json( $revision->child("merge.json") ), $merged;
     is shown_review($revision),
       { summary => "S", verdict => "V", findings => [ shown( 1, "Both found it." ) ] };
     is read_json( $revision->child("review.json") ), $first, "the first review stays unchanged";

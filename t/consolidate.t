@@ -20,6 +20,7 @@ $bin->child("claude")->spew_raw(<<~'END');
     #!/usr/bin/perl
     use strict;
     use warnings;
+    if ( "@ARGV" eq "--version" ) { print "9.9.9 (Claude Code)\n"; exit }
     exit 3 if $ENV{FAKE_CLAUDE_FAIL};
     open my $log, ">", $ENV{FAKE_CLAUDE_LOG} or die;
     print $log join( " ", sort glob "*" ), "\n", join( "\n", @ARGV ), "\n";
@@ -143,7 +144,10 @@ subtest "consolidating adds the previous findings that are still there to the ne
     );
     is shown_review($revision), $new, "the merged review is shown until then";
     my $record = consolidate_reviews( $config, pending_consolidations($config) );
-    is [ $record->@{qw( status cost_usd attempts )} ],    [ "consolidated", 0.3, 1 ];
+    is [ $record->@{qw( status cost_usd attempts )} ], [ "consolidated", 0.3, 1 ];
+    is [ $record->@{qw( model effort model_id claude_code_version )} ],
+      [ "claude-opus-5-5", "medium", "claude-opus-5-5", "9.9.9" ],
+      "its record says what it was done with";
     is read_json( $revision->child("consolidate.json") ), $record;
     is $record->{summary}, "New summary", "with the new review's summary";
     is $record->{verdict}, "V",           "and Claude's verdict";

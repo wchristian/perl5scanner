@@ -16,6 +16,7 @@ $bin->child("claude")->spew_raw(<<~'END');
     #!/usr/bin/perl
     use strict;
     use warnings;
+    if ( "@ARGV" eq "--version" ) { print "9.9.9 (Claude Code)\n"; exit }
     exit 3 if $ENV{FAKE_CLAUDE_FAIL};
     my $seen = join " ", sort glob "*";
     my ($prompt) = grep /^Review/, @ARGV;
@@ -63,6 +64,9 @@ subtest "the second review uses the review prompt and can't see the first review
     my $second   = review_again( $config, pending_second_reviews($config) );
     is [ $second->@{qw( status summary verdict findings cost_usd )} ],
       [ "reviewed", "Saw commits.diff pr.diff pr.md", "Review at bleadsha.", [], 0.5 ];
+    is [ $second->@{qw( model effort model_id claude_code_version )} ],
+      [ "claude-opus-5-5", "medium", "claude-opus-5-5", "9.9.9" ],
+      "its record says what it was done with";
     is read_json( $revision->child("second.json") ),            $second;
     is read_json( $revision->child("review.json") )->{summary}, "S", "the first review stays";
     is [ grep -d, $revision->children ],    [], "the copies of the files are gone";

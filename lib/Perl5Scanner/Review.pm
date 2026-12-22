@@ -13,7 +13,7 @@ use Perl5Scanner::Files qw( read_json write_json now_iso iso_time iso_epoch );
 
 our @EXPORT_OK =
   qw( pending_reviews review_capacity review_entry pr_markdown issues_markdown parse_review
-  fill_prompt claude_command checkout_values review_schema run_in_dir main_model
+  fill_prompt claude_command run_settings checkout_values review_schema run_in_dir main_model
   %categories %finding_fields );
 
 =head1 NAME
@@ -172,7 +172,6 @@ sub review_entry ( $config, $pending, %options ) {
     my $meta = read_json( $dir->child("meta.json"), {} );
     $meta->{attempts}++;
     $meta->{last_attempt_at} = now_iso();
-    $meta->{model}           = $config->{model};
     $meta->{boosted}         = $options{boosted} ? 1 : 0;
 
     if ( $pull->{too_large} ) {
@@ -183,10 +182,10 @@ sub review_entry ( $config, $pending, %options ) {
     }
 
     my %checkout = checkout_values($config);
-    $meta->{blead_sha}           = $checkout{blead_sha};
-    $meta->{claude_code_version} = claude_code_version();
-    $meta->{status}              = "running";
-    $meta->{review_twice}        = 1;
+    $meta->{blead_sha}    = $checkout{blead_sha};
+    $meta->{status}       = "running";
+    $meta->{review_twice} = 1;
+    $meta->%*             = ( $meta->%*, run_settings($config) );
     write_json( $dir->child("meta.json"), $meta );
     $dir->child("pr.md")->spew_utf8( pr_markdown($pull) );
     $queue_dir->child("pr.diff")->copy( $dir->child("pr.diff") );
@@ -229,6 +228,27 @@ sub checkout_values ($config) {
     return ( checkout_dir => $config->{checkout_dir}, blead_sha => $blead->{sha} );
 }
 
+=head2 run_settings
+
+    $record->%* = ( $record->%*, run_settings($config) );
+
+Returns what a run is started with, for its record: C<model> and C<effort> from
+the configuration, and C<claude_code_version>. The model that then did most of
+the work is recorded as C<model_id> (see L</main_model>). Claude Code's answer
+doesn't name the effort.
+
+=cut
+
+sub run_settings ($config)    #
+{ ( $config->%{qw( model effort )}, claude_code_version => claude_code_version() ) }
+
+sub claude_code_version () {
+    return "" unless          #
+      open my $output, "-|", "claude", "--version";
+    my ($version) = ( <$output> // "" ) =~ /\A(\d\S*)/;
+    return $version // "";
+}
+
 =head2 fill_prompt
 
     my $prompt = fill_prompt( $config->{prompt}, checkout_values($config) );
@@ -246,7 +266,8 @@ sub fill_prompt ( $file, %values )    #
     my $exit = run_in_dir( $dir, $output, claude_command( $config, $prompt, $schema ) );
 
 Returns the command that has Claude Code answer the prompt in the shape of the
-given JSON schema, with the model, settings and time limit from the configuration.
+given JSON schema, with the model, effort, settings and time limit from the
+configuration.
 
 =cut
 
@@ -254,6 +275,7 @@ sub claude_command ( $config, $prompt, $schema ) {
     return (
         "timeout", $config->{review_timeout}, "claude", "-p", encode_utf8($prompt),
         "--model"         => $config->{model},
+        "--effort"        => $config->{effort},
         "--output-format" => "json",
         "--settings"      => $config->{claude_settings},
         "--mcp-config"    => $config->{claude_mcp_config},
@@ -340,13 +362,6 @@ sub parse_review ($data) {
           };
     }
     return { summary => $data->{summary}, verdict => $data->{verdict}, findings => \@findings };
-}
-
-sub claude_code_version () {
-    return "" unless    #
-      open my $output, "-|", "claude", "--version";
-    my ($version) = ( <$output> // "" ) =~ /\A(\d\S*)/;
-    return $version // "";
 }
 
 =head2 main_model
