@@ -253,4 +253,18 @@ subtest "parse_consolidation rejects a missing verdict" => sub {
     is [ parse_consolidation( { previous => [] }, $new ) ], [ undef, "verdict is not a string" ];
 };
 
+subtest "consolidating also shows Claude the issues that the pull request fixes or mentions" =>
+  sub {
+    my $dir = tempdir;
+    my ($revision) = add_revisions($dir);
+    $revision->child("issues.md")->spew_raw("issues.md of newsha");
+    my $log = $dir->child("claude.log");
+    local $ENV{FAKE_CLAUDE_LOG} = "$log";
+    local $ENV{FAKE_CLAUDE_ANSWER} =
+      encode_json answer( entry( P1 => "fixed" ), entry( P2 => "fixed" ) );
+    my $config = config_in($dir);
+    consolidate_reviews( $config, pending_consolidations($config) );
+    is +( split /\n/, $log->slurp_utf8 )[0], "issues.md pr.diff pr.md previous.diff";
+  };
+
 done_testing;

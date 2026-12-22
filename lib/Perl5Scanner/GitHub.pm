@@ -139,17 +139,120 @@ sub _pull_state ( $self, $node ) {
     };
 }
 
+sub _graphql ( $self, $query, %variables ) { $self->_graphql_ignoring( [], $query, %variables ) }
+
 # Dies on errors in the answer, because GraphQL reports them with status 200.
-sub _graphql ( $self, $query, %variables ) {
-    my $answer = $self->_one(
+# Errors of the types in $ignored only leave their part of the data empty.
+sub _graphql_ignoring ( $self, $ignored, $query, %variables ) {
+    my %ignored = map +( $_ => 1 ), $ignored->@*;
+    my $answer  = $self->_one(
         $self->pithub->request(
             method => "POST",
             path   => "/graphql",
             data   => { query => $query, variables => \%variables },
         )
     );
-    die "GitHub GraphQL error: $answer->{errors}[0]{message}\n" if $answer->{errors};
+    my ($error) = grep !$ignored{ $_->{type} // "" }, ( $answer->{errors} // [] )->@*;
+    die "GitHub GraphQL error: $error->{message}\n" if $error;
     return $answer->{data};
+}
+
+=head2 closing_issues
+
+    my @numbers = $github->closing_issues($number);
+
+Returns the numbers of the issues in the repository that GitHub links to the pull
+request as closed by it: through a keyword such as "Fixes #12" in its
+description, or by hand. GitHub makes these links only for pull requests into
+the default branch. Needs a token.
+
+=cut
+
+my $closing_query = <<~'END';
+    query ( $owner: String!, $name: String!, $number: Int! ) {
+      repository( owner: $owner, name: $name ) {
+        pullRequest( number: $number ) {
+          closingIssuesReferences( first: 20 ) { nodes { number repository { nameWithOwner } } }
+        }
+      }
+    }
+    END
+
+sub closing_issues ( $self, $number ) {
+    my ( $owner, $name ) = split m{/}, $self->repo, 2;
+    my $issues =
+      $self->_graphql( $closing_query, owner => $owner, name => $name, number => 0 + $number )
+      ->{repository}{pullRequest}{closingIssuesReferences}{nodes};
+    return map $_->{number}, grep +( lc $_->{repository}{nameWithOwner} eq lc $self->repo ),
+      $issues->@*;
+}
+
+=head2 issues
+
+    my @issues = $github->issues(@numbers);
+
+Returns the issues with the given numbers, in that order, leaving out numbers
+that belong to pull requests or to nothing. Each is a hashref with C<number>,
+C<title>, C<url>, C<state>, C<author>, C<created_at>, C<body>, C<comment_count>
+and C<comments>, whose entries have C<position> (1 for the first comment),
+C<author>, C<created_at> and C<body>. Of threads with more than 100 comments,
+only the first and the last 50 are there. Uses one GraphQL request, so it needs
+a token.
+
+=cut
+
+my $issue_fields = <<~'END';
+    fragment comment on IssueComment { author { login } createdAt body }
+    fragment issue on Issue {
+      number title url state createdAt body author { login }
+      firstComments: comments( first: 50 ) { totalCount nodes { ...comment } }
+      lastComments: comments( last: 50 ) { nodes { ...comment } }
+    }
+    END
+
+sub issues ( $self, @numbers ) {
+    return if not @numbers;
+    my ( $owner, $name ) = split m{/}, $self->repo, 2;
+    my $lookups = join "\n",
+      map "  i$_: issueOrPullRequest( number: $_ ) { ...issue }", map 0 + $_, @numbers;
+    my $query = "query ( \$owner: String!, \$name: String! ) {\n"
+      . " repository( owner: \$owner, name: \$name ) {\n$lookups\n }\n}\n$issue_fields";
+    my $found = $self->_graphql_ignoring( ["NOT_FOUND"], $query, owner => $owner, name => $name )
+      ->{repository};
+    return map $self->_issue($_), grep +( $_ and $_->{number} ), map $found->{"i$_"}, @numbers;
+}
+
+# Keeps the positions of the comments, so that a gap between the first and the
+# last ones shows.
+sub _issue ( $self, $node ) {
+    my $count    = $node->{firstComments}{totalCount};
+    my @first    = $node->{firstComments}{nodes}->@*;
+    my @last     = $node->{lastComments}{nodes}->@*;
+    my $offset   = $count - @last;
+    my @comments = (
+        map( +{ position => $_ + 1, $self->_post( $first[$_] ) }, 0 .. $#first ),
+        map +{ position => $offset + $_ + 1, $self->_post( $last[$_] ) },
+        grep $offset + $_ >= @first,
+        0 .. $#last
+    );
+    return {
+        number => $node->{number},
+        title  => $node->{title},
+        url    => $node->{url},
+        state  => lc $node->{state},
+        $self->_post($node),
+        comment_count => $count,
+        comments      => \@comments,
+    };
+}
+
+# Deleted accounts have no author, and GitHub shows them as "ghost".
+sub _post ( $self, $node ) {
+    return (
+        author     => $node->{author} ? $node->{author}{login} : "ghost",
+        created_at => $node->{createdAt},
+        body       => $node->{body} // "",
+    );
 }
 
 =head2 pull

@@ -47,7 +47,7 @@ Reviews one pending revision and returns its C<second.json> data.
 
 =cut
 
-my @pull_files = qw( pr.md pr.diff commits.diff );
+my @pull_files = qw( pr.md pr.diff commits.diff issues.md );
 
 # Runs in a folder of its own with copies of the pull request's files, because
 # Claude could read the first review in the revision's directory.

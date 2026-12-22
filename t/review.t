@@ -7,7 +7,7 @@ use lib "$FindBin::Bin/lib", "$FindBin::Bin/../lib";
 use Path::Tiny qw( path tempdir );
 use Perl5Scanner::Files qw( load_config read_json write_json iso_time );
 use Perl5Scanner::Review
-  qw( pending_reviews review_capacity review_entry pr_markdown parse_review );
+  qw( pending_reviews review_capacity review_entry pr_markdown issues_markdown parse_review );
 
 my $bin = tempdir;
 $bin->child("claude")->spew_raw(<<~'END');
@@ -18,7 +18,7 @@ $bin->child("claude")->spew_raw(<<~'END');
     exit 3 if $ENV{FAKE_CLAUDE_FAIL};
     open my $args, ">", "args.txt" or die;
     print $args join( "\n", @ARGV ), "\n";
-    my $seen = join " ", grep -e, qw( pr.md pr.diff commits.diff );
+    my $seen = join " ", grep -e, qw( pr.md pr.diff commits.diff issues.md );
     my $answer = $ENV{FAKE_CLAUDE_ANSWER}
       // qq({"summary":"Saw $seen","verdict":"Fine.","findings":)
       . qq([{"category":"test","severity":"med","checked":true,"text":"No test."}]});
@@ -177,6 +177,17 @@ subtest "a review also sees each commit's own diff, if fetch saved them" => sub 
     review_entry( $config, pending_reviews($config) );
     is read_json( $dir->child(qw( reviews 3 head3 review.json )) )->{summary},
       "Saw pr.md pr.diff commits.diff";
+};
+
+subtest "a review also sees the issues the pull request fixes or mentions, if it has any" => sub {
+    my $dir    = tempdir;
+    my $config = state_with_queue( $dir, 3 );
+    my $pr     = $dir->child(qw( queue 3 head3 pr.json ));
+    write_json( $pr, { read_json($pr)->%*, issues => [ issue( 2001, 0 ) ] } );
+    review_entry( $config, pending_reviews($config) );
+    my $review_dir = $dir->child(qw( reviews 3 head3 ));
+    is read_json( $review_dir->child("review.json") )->{summary}, "Saw pr.md pr.diff issues.md";
+    like $review_dir->child("issues.md")->slurp_utf8, qr/^## Issue #2001: Issue 2001$/m;
 };
 
 subtest "the review limit counts the starts of the last 24 hours" => sub {
@@ -383,6 +394,95 @@ subtest "pr.md lists the files left out of the diff" => sub {
     like pr_markdown( { %fields, commits => [], omitted_files => \@omitted } ),
       qr{left out of pr\.diff\n\n.+\n\n- cpan/X\.pm \(maintained upstream on CPAN\)\n\n## Commits};
     unlike pr_markdown( { %fields, commits => [] } ), qr/left out/, "and only if there are any";
+};
+
+sub issue ( $number, $comment_count, %fields ) {
+    return {
+        number        => $number,
+        relation      => "fixes",
+        title         => "Issue $number",
+        url           => "https://github.com/Perl/perl5/issues/$number",
+        state         => "open",
+        author        => "reporter",
+        created_at    => "2026-11-01",
+        body          => "It crashes.",
+        comment_count => $comment_count,
+        comments      => [
+            map +{
+                position   => $_,
+                author     => "c$_",
+                created_at => "2026-11-0$_",
+                body       => "Comment $_"
+            },
+            1 .. $comment_count
+        ],
+        %fields,
+    };
+}
+
+sub issue_comments ($markdown) {
+    join " ", map /\A(### Comment by c\d+|\[\d.* left out .*\])/, split /\n/, $markdown;
+}
+
+subtest "issues.md shows each issue's relation, state, report and comments" => sub {
+    my $markdown = issues_markdown(
+        {
+            number => 5,
+            issues =>
+              [ issue( 2001, 1 ), issue( 2002, 0, relation => "mentions", state => "closed" ) ]
+        },
+        20_000
+    );
+    is $markdown, <<~'END';
+    # Issues linked to pull request #5
+
+    ## Issue #2001: Issue 2001
+
+    - Relation: the pull request says that it fixes this issue
+    - State: open
+    - URL: https://github.com/Perl/perl5/issues/2001
+
+    ### Report by reporter, 2026-11-01
+
+    It crashes.
+
+    ### Comment by c1, 2026-11-01
+
+    Comment 1
+
+    ## Issue #2002: Issue 2002
+
+    - Relation: the pull request mentions this issue
+    - State: closed
+    - URL: https://github.com/Perl/perl5/issues/2002
+
+    ### Report by reporter, 2026-11-01
+
+    It crashes.
+
+    END
+};
+
+# The report takes 49 characters in issues.md, and each comment 42.
+subtest "issues.md leaves out comments in the middle of a long thread" => sub {
+    my $markdown = issues_markdown( { number => 5, issues => [ issue( 2001, 6 ) ] }, 49 + 4 * 42 );
+    is issue_comments($markdown),
+"### Comment by c1 ### Comment by c2 [2 comments are left out here.] ### Comment by c5 ### Comment by c6";
+};
+
+subtest "issues.md shows the gap in a thread that GitHub sent only the ends of" => sub {
+    my $issue = issue( 2001, 3 );
+    $issue->{comment_count} = 120;
+    $issue->{comments}[2]{position} = 120;
+    is issue_comments( issues_markdown( { number => 5, issues => [$issue] }, 20_000 ) ),
+      "### Comment by c1 ### Comment by c2 [117 comments are left out here.] ### Comment by c3";
+};
+
+subtest "issues.md cuts off a report that is too long and leaves out all comments" => sub {
+    my $markdown =
+      issues_markdown( { number => 5, issues => [ issue( 2001, 1, body => "x" x 100 ) ] }, 60 );
+    like $markdown, qr/\n\nxxx+\n\n\[The rest of the report is left out\.\]\n\n/;
+    is issue_comments($markdown), "[1 comment is left out here.]", "with a note how many";
 };
 
 done_testing;

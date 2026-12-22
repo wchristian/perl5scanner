@@ -7,7 +7,7 @@ use lib "$FindBin::Bin/lib", "$FindBin::Bin/../lib";
 use FakeGitHub;
 use Path::Tiny 'tempdir';
 use Perl5Scanner::Files qw( load_config read_json write_json );
-use Perl5Scanner::Fetch 'fetch_pulls';
+use Perl5Scanner::Fetch qw( fetch_pulls issue_references );
 
 sub config_in ( $dir, %overrides ) {
     my $file = $dir->child("config.json");
@@ -334,6 +334,104 @@ subtest "updates the state of pulls that are no longer open" => sub {
       FakeGitHub::fake_pull( number => 8, state => "closed", merged_at => "2026-12-03T00:00:00Z" );
     fetch_pulls( github => $github, config => $config );
     is read_json( $dir->child("prs.json") )->{8}{state}, "merged";
+};
+
+sub fake_issue ($number) {
+    return {
+        number        => $number,
+        title         => "Issue $number",
+        url           => "https://github.com/Perl/perl5/issues/$number",
+        state         => "open",
+        author        => "reporter",
+        created_at    => "2026-11-01T00:00:00Z",
+        body          => "Report $number",
+        comment_count => 0,
+        comments      => [],
+    };
+}
+
+sub pull_with_issues ( $body, @issue_numbers ) {
+    return FakeGitHub->new(
+        pulls         => [ FakeGitHub::fake_pull( number => 7, body => $body ) ],
+        issue_threads => { map +( $_ => fake_issue($_) ), @issue_numbers },
+    );
+}
+
+sub saved_issues ( $github, %config ) {
+    my $dir = tempdir;
+    my ($entry) = fetch_pulls( github => $github, config => config_in( $dir, %config ) );
+    return [ map [ $_->@{qw( number relation )} ], $entry->{issues}->@* ];
+}
+
+subtest "fetch saves the issues a pull request fixes, then those it mentions" => sub {
+    my $github = pull_with_issues( "Fixes GH #2001. See GH #2003.\n<!-- Use GH #12345 -->\n",
+        2001 .. 2003, 12345 );
+    $github->closing->{7} = [2002];
+    is saved_issues($github),
+      [ [ 2002, "fixes" ], [ 2001, "fixes" ], [ 2003, "mentions" ] ],
+      "GitHub's links first, and nothing from HTML comments, such as the pull request template";
+};
+
+subtest "fetch saves the issues' reports and comments" => sub {
+    my $dir    = tempdir;
+    my $github = pull_with_issues( "Fixes GH #2001.", 2001 );
+    fetch_pulls( github => $github, config => config_in($dir) );
+    is read_json( $dir->child(qw( queue 7 head7 pr.json )) )->{issues},
+      [ { fake_issue(2001)->%*, relation => "fixes" } ];
+};
+
+subtest "fetch finds issues in commit messages too" => sub {
+    my $github = pull_with_issues( "No issue here.", 2001 );
+    no warnings 'redefine';
+    local *FakeGitHub::pull_commits =
+      sub (@) { +{ sha => "c7", commit => { message => "Fix it\n\nFixes GH #2001" } } };
+    is saved_issues($github), [ [ 2001, "fixes" ] ];
+};
+
+subtest "fetch leaves out pull requests and the pull request itself" => sub {
+    my $github = pull_with_issues( "Fixes #7777 and GH #7. Split from #2004.", 7 );
+    is saved_issues($github), [];
+};
+
+subtest "fetch saves at most max_linked_issues issues" => sub {
+    my $github = pull_with_issues( "GH #2001, GH #2002, GH #2003", 2001 .. 2003 );
+    is saved_issues( $github, max_linked_issues => 2 ),
+      [ [ 2001, "mentions" ], [ 2002, "mentions" ] ];
+};
+
+subtest "fetch queues a pull request without issues when GitHub fails to send them" => sub {
+    my $github = pull_with_issues( "Fixes GH #2001.", 2001 );
+    $github->issues_fail(1);
+    my @issues;
+    like warning { @issues = saved_issues($github)->@* }, qr/can't fetch the issues of #7: GitHub/;
+    is \@issues, [];
+};
+
+sub references ($text) { +{ issue_references( "Perl/perl5", $text ) } }
+
+subtest "issue_references finds the issues that a text says it fixes" => sub {
+    is references("Fixes GH #19790, GH #16865 and #20001")->{fixes}, [ 19790, 16865, 20001 ];
+    is references("This fixes GH Issue #20233")->{fixes},            [20233];
+    is references("Fixes: [GH #13237]")->{fixes},                    [13237];
+    is references("Fixes part of #21877")->{fixes},                  [21877];
+    is references("Closes https://github.com/Perl/perl5/issues/22653")->{fixes}, [22653];
+    is references("Resolved GH #77")->{fixes},                                   [77];
+};
+
+subtest "issue_references counts every reference as a mention" => sub {
+    is references("This is GH #21755. Refs #24712. Fixes GH #9972")->{mentions},
+      [ 21755, 24712, 9972 ];
+    is references("See issue #77 and https://github.com/Perl/perl5/issues/88")->{mentions},
+      [ 77, 88 ];
+};
+
+subtest "issue_references skips tickets of the old RT tracker, whose numbers differ" => sub {
+    is references("Fixes [perl #107726]. See RT #8013 and rt.perl.org#12345."),
+      { fixes => [], mentions => [] };
+};
+
+subtest "issue_references skips short plain numbers, which are usually test numbers" => sub {
+    is references("Fixes #12 in t/op/x.t, and test #345."), { fixes => [], mentions => [] };
 };
 
 done_testing;

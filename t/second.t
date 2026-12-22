@@ -81,4 +81,12 @@ subtest "a failed second review is retried until the attempts run out" => sub {
     is scalar pending_second_reviews($config), 0;
 };
 
+subtest "the second review also sees the issues that the pull request fixes or mentions" => sub {
+    my $dir = tempdir;
+    add_review( $dir, 3, review_twice => 1 )->child("issues.md")->spew_raw("content of issues.md");
+    my $config = config_in($dir);
+    is review_again( $config, pending_second_reviews($config) )->{summary},
+      "Saw commits.diff issues.md pr.diff pr.md";
+};
+
 done_testing;

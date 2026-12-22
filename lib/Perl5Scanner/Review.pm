@@ -10,7 +10,8 @@ use List::Util 'max';
 use POSIX ();
 use Perl5Scanner::Files qw( read_json write_json now_iso iso_time iso_epoch );
 
-our @EXPORT_OK = qw( pending_reviews review_capacity review_entry pr_markdown parse_review
+our @EXPORT_OK =
+  qw( pending_reviews review_capacity review_entry pr_markdown issues_markdown parse_review
   fill_prompt checkout_values review_schema run_in_dir main_model %categories %finding_fields );
 
 =head1 NAME
@@ -24,11 +25,13 @@ Perl5Scanner::Review - run Claude Code on queued pull requests
 
 Each review happens in C<reviews/E<lt>numberE<gt>/E<lt>shaE<gt>/> under the state
 directory, which holds only C<pr.md> (metadata, commits, description and
-discussion), C<pr.diff> and, for pull requests with several commits, their own
-diffs in C<commits.diff>. Claude Code runs there with the settings file from
-the configuration, which allows nothing but reading files in that directory and
-in the blead checkout, and running read-only git commands on the checkout through
-F<bin/git-mcp> (see L<Perl5Scanner::Review::GitTool>). Claude Code makes sure
+discussion), C<pr.diff>, for pull requests with several commits their own diffs
+in C<commits.diff>, and for pull requests that refer to issues those issues in
+C<issues.md> (see L</issues_markdown>). Claude Code runs there with the settings
+file from the configuration, which allows nothing but reading files in that
+directory and in the blead checkout, and running read-only git commands on the
+checkout through F<bin/git-mcp> (see L<Perl5Scanner::Review::GitTool>). Claude
+Code makes sure
 that its answer fits a JSON schema; L</parse_review> checks it again, and it
 becomes C<review.json>. C<meta.json>
 records attempts, status, cost, permission denials and the blead commit, and
@@ -187,6 +190,8 @@ sub review_entry ( $config, $pending, %options ) {
     $queue_dir->child("pr.diff")->copy( $dir->child("pr.diff") );
     my $commit_diffs = $queue_dir->child("commits.diff");
     $commit_diffs->copy( $dir->child("commits.diff") ) if $commit_diffs->exists;
+    $dir->child("issues.md")->spew_utf8( issues_markdown( $pull, $config->{max_issue_chars} ) )
+      if ( $pull->{issues} // [] )->@*;
     my $output = $dir->child("claude.json");
     my $exit   = run_in_dir(
         $dir, $output,
@@ -404,6 +409,75 @@ sub omitted_files_section ($pull) {
       . "The whole diff is too large, so pr.diff leaves out these files. Don't review them,"
       . " and don't report them as missing.\n\n"
       . join( "", map "- $_->{path} ($_->{reason})\n", @omitted ) . "\n";
+}
+
+=head2 issues_markdown
+
+    my $markdown = issues_markdown( $pull, $config->{max_issue_chars} );
+
+Returns the issues that the pull request fixes or mentions, each with its report
+and comments, as the Markdown file Claude reads. Of a thread longer than the
+given number of characters, it keeps the report and as many of the first and the
+newest comments as fit, and says how many it leaves out in between.
+
+=cut
+
+sub issues_markdown ( $pull, $max_chars ) {
+    return "# Issues linked to pull request #$pull->{number}\n\n" . join "",
+      map issue_section( $_, $max_chars ), $pull->{issues}->@*;
+}
+
+my %relations = (
+    fixes    => "the pull request says that it fixes this issue",
+    mentions => "the pull request mentions this issue",
+);
+
+sub issue_section ( $issue, $max_chars ) {
+    return <<~"END" . issue_thread( $issue, $max_chars );
+    ## Issue #$issue->{number}: $issue->{title}
+
+    - Relation: $relations{ $issue->{relation} }
+    - State: $issue->{state}
+    - URL: $issue->{url}
+
+    END
+}
+
+sub issue_thread ( $issue, $max_chars ) {
+    my $report = issue_post( "Report", $issue );
+    $report = substr( $report, 0, $max_chars ) . "\n\n[The rest of the report is left out.]\n\n"
+      if length $report > $max_chars;
+    my ( $thread, $position ) = ( $report, 0 );
+    for my $comment ( fitting_comments( $max_chars - length $report, $issue->{comments}->@* ) ) {
+        $thread .=
+          left_out( $comment->{position} - $position - 1 ) . issue_post( "Comment", $comment );
+        $position = $comment->{position};
+    }
+    return $thread . left_out( $issue->{comment_count} - $position );
+}
+
+# Takes comments from the start and the end of the thread in turn, because the
+# first ones often narrow the problem down, and the newest ones say where it stands.
+sub fitting_comments ( $max_chars, @comments ) {
+    my ( @first, @last );
+    while (@comments) {
+        my $from_start = @first <= @last;
+        my $length     = length issue_post( "Comment", $from_start ? $comments[0] : $comments[-1] );
+        last if $length > $max_chars;
+        $max_chars -= $length;
+        if ($from_start) { push @first, shift @comments }
+        else             { unshift @last, pop @comments }
+    }
+    return @first, @last;
+}
+
+sub issue_post ( $kind, $post )    #
+{ "### $kind by $post->{author}, $post->{created_at}\n\n$post->{body}\n\n" }
+
+sub left_out ($count) {
+    return ""                                  if $count < 1;
+    return "[1 comment is left out here.]\n\n" if $count == 1;
+    return "[$count comments are left out here.]\n\n";
 }
 
 sub discussion_entry ($entry) {

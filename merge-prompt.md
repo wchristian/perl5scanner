@@ -5,6 +5,7 @@ The current directory holds these files:
 - `pr.md`: the pull request's number, title, author, size, commits with their messages, the author's description, and the discussion so far.
 - `pr.diff`: the full diff of the pull request, all commits combined.
 - `commits.diff`: each commit's own diff, oldest first, without files under `cpan/`. It is missing when the pull request has only one commit, or when these diffs are too large.
+- `issues.md`: the issues that the pull request says it fixes, and those it mentions, each with its report and its discussion. A finding that the change misses the reported problem can be checked against it. It is missing when the pull request refers to no issues.
 
 A read-only checkout of perl5's blead branch, at commit {{blead_sha}}, is at `{{checkout_dir}}`, without the pull request's changes. It has the full history and all release tags, which you can query with the `git` tool. Apart from that you can only read files: you cannot run, build or change anything.
 

@@ -4,12 +4,13 @@ use experimental qw( signatures postderef );
 
 use Exporter 'import';
 use Feature::Compat::Try;
+use List::Util 'uniq';
 use Path::Tiny 'path';
 use Perl5Scanner::Fetch::FilteredDiff qw( filtered_diff commit_diffs );
 use Perl5Scanner::Files qw( read_json write_json now_iso );
 use Perl5Scanner::Review 'pending_reviews';
 
-our @EXPORT_OK = qw( fetch_pulls );
+our @EXPORT_OK = qw( fetch_pulls issue_references );
 
 =head1 NAME
 
@@ -39,6 +40,11 @@ too large, or git fails, no diff is saved, and C<pr.json> marks it as too large.
 For a pull request with more than one commit, C<commits.diff> holds each
 commit's own diff from git, unless it is larger than C<max_diff_bytes> or git
 fails.
+
+C<issues> in C<pr.json> holds up to C<max_linked_issues> issues with their
+discussion: first those that the pull request fixes, as GitHub links them or as
+its description or commit messages say, then those they mention (see
+L</issue_references>). C<relation> in each tells which of the two it is.
 
 Also keeps C<prs.json> up to date: title, author and state of every pull request
 that is open or has been queued, so that the index can show which ones were
@@ -151,6 +157,7 @@ sub queue_pull ( $github, $config, $users, $pull, $dir ) {
         same_diff_as  => same_diff_as( $config, $number, $diff ),
         commits       => \@commits,
         discussion    => [ discussion( $github, $number ) ],
+        issues        => [ linked_issues( $github, $config, $pull, @commits ) ],
     );
     $dir->mkpath;
     $dir->child("pr.diff")->spew_raw($diff) if not $too_large;
@@ -239,5 +246,60 @@ sub review_comment ($comment) {
 }
 
 sub review ($review) { +{ kind => "review", post_fields($review), state => $review->{state} } }
+
+# Leaves the issues out if GitHub fails, instead of stopping the fetch, because
+# the review still works without them.
+sub linked_issues ( $github, $config, $pull, @commits ) {
+    try {
+        my $text = join "\n", ( $pull->{body} // "" ) =~ s/<!--.*?-->//sgr,
+          map $_->{message}, @commits;
+        my %references = issue_references( $config->{repo}, $text );
+        my @fixes      = uniq( $github->closing_issues( $pull->{number} ), $references{fixes}->@* );
+        my %fixes      = map +( $_ => 1 ), @fixes;
+        my @mentions   = grep !$fixes{$_}, $references{mentions}->@*;
+        my @numbers    = grep $_ != $pull->{number}, uniq( @fixes, @mentions );
+        my @issues = map +{ relation => ( $fixes{ $_->{number} } ? "fixes" : "mentions" ), $_->%* },
+          $github->issues( splice @numbers, 0, 3 * $config->{max_linked_issues} );
+        return splice @issues, 0, $config->{max_linked_issues};
+    }
+    catch ($error) {
+        warn "can't fetch the issues of #$pull->{number}: $error";
+        return;
+    }
+}
+
+=head2 issue_references
+
+    my %references = issue_references( "Perl/perl5", $text );
+
+Returns the issue numbers that a pull request's description or commit messages
+refer to, in the order in which they first appear: in C<fixes> those after a
+keyword such as "Fixes" or "Closes", and in C<mentions> all of them. A reference
+is C<GH #12>, C<issue #12>, a link to the issue, or C<#1234> with at least four
+digits, because shorter ones are more often test numbers, and perl5's issues
+with such low numbers are decades old. References to tickets of the old RT
+tracker, such as C<[perl #107726]>, C<RT #107726> or C<rt.perl.org#107726>,
+don't count, because RT's numbers are different from GitHub's.
+
+=cut
+
+sub issue_references ( $repo, $text ) {
+    my $reference = qr{ \[? (?: \bperl \s* | \bRT \s* | rt\.perl\.org )?
+                        (?: \bGH \s* )? (?: \bissues? \s+ )? \#\d+
+                      | https://github\.com/\Q$repo\E/issues/\d+ }xi;
+    my $fix_list = qr{ \b (?: fix(?:e[sd])? | close[sd]? | resolve[sd]? ) :? \s+
+                        (?: part \s+ of \s+ )?
+                        ( $reference (?: \s* (?: , \s* and | , | and ) \s* $reference )* ) }xi;
+    my @fixes = map issue_numbers(/($reference)/g), $text =~ /$fix_list/g;
+    return (
+        fixes    => [ uniq(@fixes) ],
+        mentions => [ uniq issue_numbers( $text =~ /($reference)/g ) ]
+    );
+}
+
+sub issue_numbers (@references) {
+    return map /(\d+)\z/, grep /\A\[?(?:GH|issue|https)|\d{4}/i,
+      grep !/\A\[?(?:perl|RT)/i, @references;
+}
 
 1;

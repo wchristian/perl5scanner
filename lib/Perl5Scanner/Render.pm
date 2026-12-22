@@ -1210,7 +1210,9 @@ sub prompt_page ($config) {
     <h2>How a review runs</h2>
     <p>Claude Code starts in a directory with the pull request's files: <code>pr.md</code>, with its
     number, title, author, size, commits, description and discussion, <code>pr.diff</code>, its full
-    diff, and for pull requests with several commits <code>commits.diff</code>, each commit's own diff.
+    diff, for pull requests with several commits <code>commits.diff</code>, each commit's own diff, and
+    for pull requests that refer to issues <code>issues.md</code>, with up to
+    $config->{max_linked_issues} of them, their reports and their discussions, those it fixes first.
     In the prompt, <code>{{blead_sha}}</code> and <code>{{checkout_dir}}</code> are replaced by the
     blead commit and the path of a read-only checkout of blead with its full history. The command is:</p>
     <pre><code>timeout $config->{review_timeout} claude -p "&lt;the prompt&gt;" --model $model --output-format json --settings claude-settings.json --mcp-config claude-mcp.json --strict-mcp-config --json-schema "&lt;the schema&gt;"</code></pre>

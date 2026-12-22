@@ -103,7 +103,7 @@ my %schema = (
       { verdict => { type => "string" }, previous => { type => "array", items => \%entry } },
 );
 
-my @pull_files = qw( pr.md pr.diff commits.diff );
+my @pull_files = qw( pr.md pr.diff commits.diff issues.md );
 
 # Runs in a folder of its own, so that the previous head's diff can sit next to the
 # new one without being written into the revision's directory.

@@ -17,7 +17,10 @@ created comments in C<created>. C<comment>, C<review_comment> and C<review>
 map pull request numbers to lists of API-shaped hashrefs, C<mergeable> maps
 them to GitHub's mergeable state, C<MERGEABLE> where it has none,
 C<review_states> to the review fields of C<open_pull_states>, and
-C<commit_count> to the number of commits, 1 where it has none.
+C<commit_count> to the number of commits, 1 where it has none. C<closing> maps
+them to the numbers of the issues GitHub links as closed by them, and
+C<issue_threads> maps issue numbers to issues shaped like those of
+C<issues>. With C<issues_fail>, both of those calls die.
 
 =cut
 
@@ -32,6 +35,9 @@ lazy created        => sub { [] };
 lazy mergeable      => sub { {} };
 lazy review_states  => sub { {} };
 lazy commit_count   => sub { {} };
+lazy closing        => sub { {} };
+lazy issue_threads  => sub { {} };
+rw issues_fail => ( required => 0 );
 
 sub open_pulls ($self) { grep +( $_->{state} eq "open" ), $self->pulls->@* }
 
@@ -70,6 +76,16 @@ sub comments        ( $self, $number ) { ( $self->comment->{$number}        // [
 sub review_comments ( $self, $number ) { ( $self->review_comment->{$number} // [] )->@* }
 sub reviews         ( $self, $number ) { ( $self->review->{$number}         // [] )->@* }
 sub user_name       ( $self, $login )  { $self->names->{$login} // "" }
+
+sub closing_issues ( $self, $number ) {
+    die "GitHub GraphQL error: broken\n" if $self->issues_fail;
+    return ( $self->closing->{$number} // [] )->@*;
+}
+
+sub issues ( $self, @numbers ) {
+    die "GitHub GraphQL error: broken\n" if $self->issues_fail;
+    return grep defined, map $self->issue_threads->{$_}, @numbers;
+}
 
 sub create_comment ( $self, $number, $body ) {
     push $self->created->@*, { number => $number, body => $body };
