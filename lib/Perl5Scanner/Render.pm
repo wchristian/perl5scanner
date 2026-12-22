@@ -324,10 +324,9 @@ my $style = <<~'END';
     .source { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--test); border-radius: 10px; padding: 12px 20px; margin-bottom: 20px; }
     .pipeline { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 20px; margin-bottom: 20px; font-size: 14px; }
     .pipeline h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 4px; }
-    .pipeline-columns { display: flex; flex-wrap: wrap; gap: 0 32px; }
-    .pipeline-columns > ul { flex: 0 1 max(22em, calc((100% - 64px) / 3)); min-width: 0; }
-    .pipeline-columns > div { flex: 1 1 22em; min-width: 0; }
+    .pipeline-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22em, 100%), 1fr)); gap: 10px 32px; }
     .pipeline ul { list-style: none; padding: 0; margin: 0; }
+    .pipeline ul.running:not(:empty) { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
     .pipeline li { margin: 2px 0; font-variant-numeric: tabular-nums; display: flex; gap: .45em; white-space: nowrap; }
     .pipeline li strong { min-width: 7.5em; }
     .pipeline li .detail { color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -335,6 +334,7 @@ my $style = <<~'END';
     .pipeline li .title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     .pipeline li .title + .detail { flex-shrink: 0; }
     .pipeline li.warn { color: var(--stopper); }
+    .pipeline li.none { color: var(--muted); }
     .prompt-layout { display: grid; grid-template-columns: minmax(0, 75ch) minmax(16em, 1fr); gap: 0 32px; align-items: start; }
     .prompt-text { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px 24px; }
     .prompt-side h2, .prompt-layout > h2 { font-size: 16px; margin: 18px 0 8px; }
@@ -610,49 +610,64 @@ my $script = <<~'END';
         const show = () => {
             if (!status) return;
             const run = status.run, check = status.github_check, typical = status.typical_review_seconds * 1000;
-            const schedule = [item("Time now", clock(new Date()), `${utcClock(new Date())} UTC`)], items = [];
+            const running = status.reviews_running.map(review => {
+                const eta = review.eta ? new Date(review.eta) : null, late = eta && eta < Date.now();
+                return item(kinds[review.kind], hinted(`#${review.number} ${review.title ?? ""}`, review.title ?? "", "title"),
+                    !eta ? `started ${ago(review.started_at)}`
+                    : late ? `${span(Date.now() - new Date(review.started_at))}, usually ${span(typical)}`
+                    : `about ${span(eta - Date.now())} left`);
+            });
             // Every scheduled run rewrites pipeline.json, so a file older than
             // three runs means the pipeline stopped or can't write, for example
             // because the disk is full, and the other lines are outdated.
             if (Date.now() - new Date(status.generated_at) > 3 * status.schedule_minutes * 60000)
-                schedule.push(item("Status", `updated ${ago(status.generated_at)}`, "pipeline may be stuck", true));
-            if (!check) schedule.push(item("GitHub", "not checked yet"));
-            else if (check.ok) schedule.push(item("GitHub", `checked ${ago(check.at)}`, `${check.queued} new`));
-            else schedule.push(item("GitHub", `check failed ${ago(check.at)}`, check.error, true));
-            if (run.state === "running") {
-                schedule.push(item("Run", `${run.phase} step`, `started ${ago(run.run_started_at)}`));
-                schedule.push(item("Next check", nextCheckWhileRunning(run.phase)));
-            } else {
-                const next = nextTick(Date.now());
-                if (run.finished_at && run.result !== "ok")
-                    schedule.push(item("Last run", `FAILED ${ago(run.finished_at)}`, "", true));
-                schedule.push(item("Next check", `in ${span(next - Date.now())}`, clock(next)));
-            }
-            for (const review of status.reviews_running) {
-                const eta = review.eta ? new Date(review.eta) : null, late = eta && eta < Date.now();
-                items.push(item(kinds[review.kind], hinted(`#${review.number} ${review.title ?? ""}`, review.title ?? "", "title"),
-                    !eta ? `started ${ago(review.started_at)}`
-                    : late ? `${span(Date.now() - new Date(review.started_at))}, usually ${span(typical)}`
-                    : `about ${span(eta - Date.now())} left`));
-            }
-            if (status.waiting) items.push(item("Queue", `${status.waiting} waiting`, queueDetail()));
-            if (status.reviewed_once)
-                items.push(item("Second review", `${status.reviewed_once} to do`, "after the first ones"));
-            if (status.unmerged)
-                items.push(item("Merge", `${status.unmerged} to merge`, "after the second review"));
-            if (status.unconsolidated)
-                items.push(item("Consolidation", `${status.unconsolidated} to do`, "after the merge, for pushes to reviewed pull requests"));
-            if (status.unrated)
-                items.push(item("Impact", `${status.unrated} to rate`, "after the merge"));
-            if (status.untagged)
-                items.push(item("Platforms", `${status.untagged} to tag`, "after the impact"));
-            if (status.last_review)
-                items.push(item("Last review", `#${status.last_review.number}`, ago(status.last_review.reviewed_at)));
-            sync(pipeline.querySelector("ul.schedule"), schedule);
-            sync(pipeline.querySelector("ul.work"), items);
+                running.unshift(item("Status", `updated ${ago(status.generated_at)}`, "pipeline may be stuck", true));
+            // Each list in the columns always has two lines, also when there is
+            // nothing to report, so that the columns stay equally long. Lines
+            // that come and go belong in "running", which has the full width.
+            const lists = {
+                now: [item("Time now", clock(new Date()), `${utcClock(new Date())} UTC`), githubItem(check)],
+                run: runItems(run),
+                last: [status.last_review
+                    ? item("Last review", `#${status.last_review.number}`, ago(status.last_review.reviewed_at))
+                    : noneItem("Last review"), spaceItem()],
+                reviews: [
+                    stepItem("Queue", status.waiting, "waiting", status.waiting && queueDetail()),
+                    stepItem("Second review", status.reviewed_once, "to do", "after the first ones")],
+                merges: [
+                    stepItem("Merge", status.unmerged, "to merge", "after the second review"),
+                    stepItem("Consolidation", status.unconsolidated, "to do",
+                        [hinted("after the merge", "For pushes to reviewed pull requests.")])],
+                ratings: [
+                    stepItem("Impact", status.unrated, "to rate", "after the merge"),
+                    stepItem("Platforms", status.untagged, "to tag", "after the impact")],
+                running,
+            };
+            for (const [name, items] of Object.entries(lists)) sync(pipeline.querySelector(`ul.${name}`), items);
         };
+        const githubItem = check =>
+            !check ? item("GitHub", "not checked yet")
+            : check.ok ? item("GitHub", `checked ${ago(check.at)}`, `${check.queued} new`)
+            : item("GitHub", `check failed ${ago(check.at)}`, [hinted(check.error, check.error)], true);
+        const runItems = run => {
+            if (run.state === "running")
+                return [item("Run", `${run.phase} step`, `started ${ago(run.run_started_at)}`), item("Next check", nextCheckWhileRunning(run.phase))];
+            const next = nextTick(Date.now()), failed = run.finished_at && run.result !== "ok";
+            return [
+                failed ? item("Last run", `FAILED ${ago(run.finished_at)}`, "", true)
+                : run.finished_at ? item("Last run", `finished ${ago(run.finished_at)}`)
+                : noneItem("Last run"),
+                item("Next check", `in ${span(next - Date.now())}`, clock(next))];
+        };
+        const noneItem = label => {
+            const li = item(label, "none");
+            li.className = "none";
+            return li;
+        };
+        const stepItem = (label, count, unit, detail) => count ? item(label, `${count} ${unit}`, detail) : noneItem(label);
         const size = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
         const spaceItem = () => {
+            if (!space) return item("Spacetime Left", "not measured yet");
             const change = space.bytes_per_day, full = space.full_at && new Date(space.full_at);
             const estimate = space.estimate_from ? `The first estimate comes on ${fullTime(new Date(space.estimate_from))}.`
                 : Math.abs(change) < 5e5 ? "It isn't changing."
@@ -671,10 +686,10 @@ my $script = <<~'END';
             : `within ${span(nextTick(Date.now()) - Date.now())}`;
         const queueDetail = () => {
             const left = Math.min(status.waiting, status.reviews_left);
-            const limit = `limit of ${status.review_limit} reviews in 24 hours`;
+            const limited = text => hinted(text, `At most ${status.review_limit} reviews start in 24 hours.`);
             const next = status.next_review_slot_at && new Date(status.next_review_slot_at);
-            if (!left) return [`${limit} reached, next one `, inTime(next)];
-            if (left < status.waiting) return next ? [`${left} now, the next `, inTime(next), ` (${limit})`] : `${left} now (${limit})`;
+            if (!left) return [limited("limit reached"), ", next ", inTime(next)];
+            if (left < status.waiting) return next ? [limited(`${left} now`), ", the next ", inTime(next)] : [limited(`${left} now`)];
             return status.typical_review_seconds && status.run.state === "running"
                 ? `done around ${clock(new Date(Date.now() + left * status.typical_review_seconds * 1000))}` : "";
         };
@@ -698,15 +713,14 @@ my $script = <<~'END';
             }
             [...now.childNodes].forEach((node, i) => patch(was.childNodes[i], node));
         };
-        const showSpace = () => { if (space) sync(pipeline.querySelector("ul.space"), [spaceItem()]); };
         const load = (file, use) => fetch(file, { cache: "no-store" }).then(response => response.json()).then(use).catch(() => {});
         const loadStatus = () => load("pipeline.json", data => { status = data; show(); });
-        const loadSpace = () => load("disk-space.json", data => { space = data; showSpace(); });
+        const loadSpace = () => load("disk-space.json", data => { space = data; show(); });
         loadStatus();
         loadSpace();
         setInterval(loadStatus, 20000);
         setInterval(loadSpace, 60000);
-        setInterval(() => { show(); showSpace(); }, 1000);
+        setInterval(show, 1000);
     }
     const relative = iso => {
         const minutes = Math.round((Date.now() - new Date(iso)) / 60000), hours = Math.round(minutes / 60);
@@ -1162,12 +1176,14 @@ sub index_page ( $config, $cost, @reports ) {
     <section class="pipeline" id="pipeline">
     <h2>Pipeline</h2>
     <div class="pipeline-columns">
-    <ul class="schedule"><li>Live status in <a href="pipeline.json">pipeline.json</a></li></ul>
-    <div>
-    <ul class="space"></ul>
-    <ul class="work"></ul>
+    <ul class="now"><li>Live status in <a href="pipeline.json">pipeline.json</a></li></ul>
+    <ul class="run"></ul>
+    <ul class="last"></ul>
+    <ul class="reviews"></ul>
+    <ul class="merges"></ul>
+    <ul class="ratings"></ul>
     </div>
-    </div>
+    <ul class="running"></ul>
     </section>
     ${\ intro( $config, "", $cost, map $_->{revisions}[0], @reports ) }
     ${\ report_filters(@reports) }
