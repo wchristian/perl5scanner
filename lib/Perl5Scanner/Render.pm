@@ -653,12 +653,13 @@ my $script = <<~'END';
         const size = bytes => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
         const spaceItems = space => {
             const change = space.bytes_per_day, full = space.full_at && new Date(space.full_at);
-            const time = space.estimate_from ? ["measuring", ["first estimate ", inTime(new Date(space.estimate_from))]]
+            const infinity = "\u267e\ufe0f";
+            const time = space.estimate_from ? [infinity, ["first estimate ", inTime(new Date(space.estimate_from))]]
                 : full ? [hinted(span(full - Date.now()), fullTime(full)), `at ${size(-change)} a day`]
-                : change < 0 ? ["more than 10 years", `at ${size(-change)} a day`]
-                : ["unlimited", "not filling up"];
+                : change < 0 ? [infinity, `more than 10 years at ${size(-change)} a day`]
+                : [infinity, "not filling up"];
             return [
-                item("Time-Space Left", ""),
+                item("Spacetime Left", ""),
                 item("Time", ...time, full && full - Date.now() < 30 * 86400000),
                 item("Space", size(space.free_bytes), `of ${size(space.size_bytes)}`, space.free_bytes < space.size_bytes / 10),
             ];
