@@ -107,7 +107,7 @@ Convert between epoch seconds and UTC timestamps like C<2026-12-10T18:00:00Z>.
 
 =cut
 
-sub iso_time ($epoch) { strftime "%Y-%m-%dT%H:%M:%SZ", gmtime $epoch }
-sub iso_epoch ($iso)  { Time::Piece->strptime( $iso, "%Y-%m-%dT%H:%M:%SZ" )->epoch }
+sub iso_time  ($epoch) { strftime "%Y-%m-%dT%H:%M:%SZ", gmtime $epoch }
+sub iso_epoch ($iso)   { Time::Piece->strptime( $iso, "%Y-%m-%dT%H:%M:%SZ" )->epoch }
 
 1;
