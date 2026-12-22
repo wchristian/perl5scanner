@@ -389,7 +389,7 @@ my $style = <<~'END';
     .state.open { color: var(--comment); } .state.merged { color: var(--doc); } .state.closed, .state.draft { color: var(--muted); }
     .state.approved { color: var(--card); background: var(--comment); border-color: var(--comment); } .state.changes { color: var(--med); }
     .state.newer { color: var(--med); }
-    p.newer { color: var(--med); font-size: 14px; margin: 0 0 6px; }
+    p.newer { color: var(--med); font-size: 14px; margin: 0 0 6px; max-width: none; }
     .what { margin: 6px 0 10px; }
     .verdict { margin: 0 0 6px; font-weight: 600; }
     ul.findings { list-style: none; padding: 0; margin: 8px 0 0; columns: 30em; column-gap: 32px; }
