@@ -25,7 +25,7 @@ $bin->child("claude")->spew_raw(<<~'END');
     open my $log, ">", $ENV{FAKE_CLAUDE_LOG} or die;
     print $log join( " ", sort glob "*" ), "\n", join( "\n", @ARGV ), "\n";
     print qq({"type":"result","is_error":false,"structured_output":$ENV{FAKE_CLAUDE_ANSWER},)
-      . qq("total_cost_usd":0.3,"modelUsage":{"claude-opus-5-5":{"outputTokens":90}}}\n);
+      . qq("total_cost_usd":0.3,"modelUsage":{"claude-opus-5-6":{"outputTokens":90}}}\n);
     END
 $bin->child("claude")->chmod(0755);
 local $ENV{PATH} = "$bin:$ENV{PATH}";
@@ -146,7 +146,7 @@ subtest "consolidating adds the previous findings that are still there to the ne
     my $record = consolidate_reviews( $config, pending_consolidations($config) );
     is [ $record->@{qw( status cost_usd attempts )} ], [ "consolidated", 0.3, 1 ];
     is [ $record->@{qw( model effort model_id claude_code_version )} ],
-      [ "claude-opus-5-5", "medium", "claude-opus-5-5", "9.9.9" ],
+      [ "claude-opus-5-6", "medium", "claude-opus-5-6", "9.9.9" ],
       "its record says what it was done with";
     is read_json( $revision->child("consolidate.json") ), $record;
     is $record->{summary}, "New summary", "with the new review's summary";

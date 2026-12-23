@@ -24,7 +24,7 @@ $bin->child("claude")->spew_raw(<<~'END');
     my $answer = $ENV{FAKE_CLAUDE_ANSWER}
       // qq({"platforms":["msvc","windows"],"at_risk":[],"reason":"Saw $seen"});
     print qq({"type":"result","is_error":false,"structured_output":$answer,"total_cost_usd":0.1,)
-      . qq("modelUsage":{"claude-opus-5-5":{"outputTokens":90}}}\n);
+      . qq("modelUsage":{"claude-opus-5-6":{"outputTokens":90}}}\n);
     END
 $bin->child("claude")->chmod(0755);
 local $ENV{PATH} = "$bin:$ENV{PATH}";
@@ -80,7 +80,7 @@ subtest "tagging runs Claude Code in the review's directory" => sub {
     is [ $tags->@{qw( status platforms at_risk reason cost_usd attempts )} ],
       [ "tagged", [qw( windows msvc )], [], "Saw pr.md pr.diff", 0.1, 1 ];
     is [ $tags->@{qw( model effort model_id claude_code_version )} ],
-      [ "claude-opus-5-5", "medium", "claude-opus-5-5", "9.9.9" ],
+      [ "claude-opus-5-6", "medium", "claude-opus-5-6", "9.9.9" ],
       "its record says what it was done with";
     is read_json( $dir->child(qw( reviews 3 head3 platforms.json )) )->{platforms},
       [qw( windows msvc )];

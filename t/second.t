@@ -22,7 +22,7 @@ $bin->child("claude")->spew_raw(<<~'END');
     my ($prompt) = grep /^Review/, @ARGV;
     print qq({"type":"result","is_error":false,"structured_output":)
       . qq({"summary":"Saw $seen","verdict":"$prompt","findings":[]},)
-      . qq("total_cost_usd":0.5,"modelUsage":{"claude-opus-5-5":{"outputTokens":90}}}\n);
+      . qq("total_cost_usd":0.5,"modelUsage":{"claude-opus-5-6":{"outputTokens":90}}}\n);
     END
 $bin->child("claude")->chmod(0755);
 local $ENV{PATH} = "$bin:$ENV{PATH}";
@@ -65,7 +65,7 @@ subtest "the second review uses the review prompt and can't see the first review
     is [ $second->@{qw( status summary verdict findings cost_usd )} ],
       [ "reviewed", "Saw commits.diff pr.diff pr.md", "Review at bleadsha.", [], 0.5 ];
     is [ $second->@{qw( model effort model_id claude_code_version )} ],
-      [ "claude-opus-5-5", "medium", "claude-opus-5-5", "9.9.9" ],
+      [ "claude-opus-5-6", "medium", "claude-opus-5-6", "9.9.9" ],
       "its record says what it was done with";
     is read_json( $revision->child("second.json") ),            $second;
     is read_json( $revision->child("review.json") )->{summary}, "S", "the first review stays";

@@ -24,7 +24,7 @@ $bin->child("claude")->spew_raw(<<~'END');
       . qq([{"category":"test","severity":"med","checked":true,"text":"No test."}]});
     print qq({"type":"result","is_error":false,"structured_output":$answer,)
       . qq("total_cost_usd":0.25,"permission_denials":[{"tool_name":"Bash"}],)
-      . qq("modelUsage":{"claude-haiku-5-5":{"outputTokens":40},"claude-opus-5-5":{"outputTokens":900}}}\n);
+      . qq("modelUsage":{"claude-haiku-5-5":{"outputTokens":40},"claude-opus-5-6":{"outputTokens":900}}}\n);
     END
 $bin->child("claude")->chmod(0755);
 local $ENV{PATH} = "$bin:$ENV{PATH}";
@@ -150,7 +150,7 @@ subtest "a review runs Claude Code in a directory with only the pull request's f
     my $meta   = review_entry( $config, pending_reviews($config) );
     is [ $meta->@{qw( status cost_usd blead_sha )} ], [ "reviewed", 0.25, "bleadsha" ];
     is [ $meta->@{qw( model effort model_id claude_code_version )} ],
-      [ "claude-opus-5-5", "medium", "claude-opus-5-5", "9.9.9" ],
+      [ "claude-opus-5-6", "medium", "claude-opus-5-6", "9.9.9" ],
       "its record says what it was done with";
     is $meta->{permission_denials}, [ { tool_name => "Bash" } ];
     is $meta->{review_twice}, 1, "it asks for a second review";
@@ -162,7 +162,7 @@ subtest "a review runs Claude Code in a directory with only the pull request's f
         findings => [ { category => "test", severity => "med", checked => 1, text => "No test." } ],
       };
     my $args = $review_dir->child("args.txt")->slurp_utf8;
-    like $args, qr/^--model\nclaude-opus-5-5\n--effort\nmedium$/m, "the model and effort are fixed";
+    like $args, qr/^--model\nclaude-opus-5-6\n--effort\nmedium$/m, "the model and effort are fixed";
     like $args, qr/^--settings\n\/settings\.json$/m;
     like $args, qr/^--mcp-config\n\/opt\/perl5scanner\/deploy\/claude-mcp\.json$/m,
       "the git tool is configured";

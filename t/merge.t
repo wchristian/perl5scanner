@@ -23,7 +23,7 @@ $bin->child("claude")->spew_raw(<<~'END');
     open my $args, ">", "args.txt" or die;
     print $args join( "\n", @ARGV ), "\n";
     print qq({"type":"result","is_error":false,"structured_output":$ENV{FAKE_CLAUDE_ANSWER},)
-      . qq("total_cost_usd":0.4,"modelUsage":{"claude-opus-5-5":{"outputTokens":90}}}\n);
+      . qq("total_cost_usd":0.4,"modelUsage":{"claude-opus-5-6":{"outputTokens":90}}}\n);
     END
 $bin->child("claude")->chmod(0755);
 
@@ -99,7 +99,7 @@ subtest "merging gives Claude both reports and publishes its answer" => sub {
     my $merged = merge_reviews( $config, pending_merges($config) );
     is [ $merged->@{qw( status cost_usd attempts )} ], [ "merged", 0.4, 1 ];
     is [ $merged->@{qw( model effort model_id claude_code_version )} ],
-      [ "claude-opus-5-5", "medium", "claude-opus-5-5", "9.9.9" ],
+      [ "claude-opus-5-6", "medium", "claude-opus-5-6", "9.9.9" ],
       "its record says what it was done with";
     is read_json( $revision->child("merge.json") ), $merged;
     is shown_review($revision),

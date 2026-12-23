@@ -47,10 +47,10 @@ sub add_review ( $dir, $number, $sha, $reviewed_at, $data ) {
         {
             status              => "reviewed",
             reviewed_at         => $reviewed_at,
-            model               => "claude-opus-5-5",
+            model               => "claude-opus-5-6",
             effort              => "medium",
             code_commit         => "c0de",
-            model_id            => "claude-opus-5-5",
+            model_id            => "claude-opus-5-6",
             claude_code_version => "9.9.9",
             cost_usd            => 0.5,
         }
@@ -120,7 +120,7 @@ subtest "pages and the index" => sub {
     like $prompt_page, qr/<p>You are reviewing a pull request to perl5/,
       "the prompt page shows the prompt as rendered Markdown";
     like $prompt_page, qr/&quot;Read\(\.\/pr\.md\)&quot;/,          "and the permissions, escaped";
-    like $prompt_page, qr/--model claude-opus-5-5 --effort medium/, "and the model and effort";
+    like $prompt_page, qr/--model claude-opus-5-6 --effort medium/, "and the model and effort";
     like $prompt_page, qr/<h2>The Merge<\/h2>.*<p>Two reviewers independently/s, "the merge prompt";
     like $prompt_page, qr/<h2>The Consolidation<\/h2>.*<p>A pull request to perl5, the Perl 5/s,
       "the consolidation prompt";
@@ -140,7 +140,7 @@ subtest "pages and the index" => sub {
     is [ map $_->{number}, $index->@* ], [ 2, 1 ], "newest pull request first";
     is [ $index->[0]->@{qw( head_sha author_name additions )} ], [ "ccc", "Name 2", 10 ];
     is [ $index->[0]->@{qw( model_id effort claude_code code_commit )} ],
-      [ "claude-opus-5-5", "medium", "9.9.9", "c0de" ],
+      [ "claude-opus-5-6", "medium", "9.9.9", "c0de" ],
       "index.json says what the review was done with";
     is $index->[0]{created_at}, "2026-11-02T08:00:00Z",
       "index.json says when a pull request was opened";
@@ -228,9 +228,9 @@ qr{<strong>Cost</strong> .*The\s2 runs so far, .* come to about \$1, or\s\$0\.50
     like $index_html,
 qr{data-platforms="[^"]*"><td class="n github"[^>]*><a href="https://u/1">#1&nbsp;&#8599;</a>},
       "the first column links the pull request on GitHub";
-    like $index_html, qr/written by Claude Opus 5\.5 from/, "the header names the model";
+    like $index_html, qr/written by Claude Opus 5\.6 from/, "the header names the model";
     my ($cards) = $index_html =~ /(<details class="pr".*)/s;
-    unlike $cards, qr/UTC<\/time> with|claude-opus-5-5\)|Claude Code 9|\$0\.50/,
+    unlike $cards, qr/UTC<\/time> with|claude-opus-5-6\)|Claude Code 9|\$0\.50/,
       "cards leave the model, its version and the cost to the header and index.json";
     unlike $index_html, qr/No LLM posts/;
     like $index_html,
@@ -282,7 +282,7 @@ subtest "the header leaves out reports that no model wrote" => sub {
     my $config_file = $dir->child("config.json");
     write_json( $config_file, { state_dir => "$dir", out_dir => "$out", repo_files() } );
     render_all( load_config($config_file) );
-    like $out->child("index.html")->slurp_utf8,    qr/written by Claude Opus 5\.5 from/;
+    like $out->child("index.html")->slurp_utf8,    qr/written by Claude Opus 5\.6 from/;
     like $out->child(qw( pr 4.html ))->slurp_utf8, qr/written by an LLM from/;
 };
 
